@@ -39,7 +39,7 @@ export function createSkinArtifacts(overrides: Partial<SkinDeps> = {}): SkinArti
       }
     }
   }
-  async function request(path: "/skin-contract" | "/skin-fbx", signal?: AbortSignal, body?: FormData, trace?: ConverterTrace) {
+  async function request(path: "/skin-contract" | "/skin-contract?include_cropped=true" | "/skin-fbx", signal?: AbortSignal, body?: FormData, trace?: ConverterTrace) {
     if (!deps.enabled() || !deps.baseUrl || deps.token.length < 32) throw new InteractiveError("SKIN_DISABLED", 503);
     let response: Response;
     const startedAt = performance.now();
@@ -55,7 +55,7 @@ export function createSkinArtifacts(overrides: Partial<SkinDeps> = {}): SkinArti
       reportConverterTiming(trace, startedAt, response, headersMs);
       throw new InteractiveError("SKIN_UNAVAILABLE", 503);
     }
-    const cap = path === "/skin-contract" ? 128 * 1024 : response.ok ? 42 * 1024 * 1024 : 16384;
+    const cap = path.startsWith("/skin-contract") ? 128 * 1024 : response.ok ? 42 * 1024 * 1024 : 16384;
     let size = 0; const chunks: Uint8Array[] = [];
     try {
       for (;;) { const { done, value } = await reader.read(); if (done) break;
@@ -79,7 +79,7 @@ export function createSkinArtifacts(overrides: Partial<SkinDeps> = {}): SkinArti
     }
   }
   async function context(selection: ResolvedSelection, skin?: Skin, appearance?: Appearance, signal?: AbortSignal) {
-    return checkSkinContract(await request("/skin-contract", signal), selection, skin, appearance, deps.policy);
+    return checkSkinContract(await request(selection.scope === "full" ? "/skin-contract" : "/skin-contract?include_cropped=true", signal), selection, skin, appearance, deps.policy);
   }
   const assets = new Map<string, Uint8Array>();
   async function readAsset(digest: string, expectedBytes: number, signal?: AbortSignal) {

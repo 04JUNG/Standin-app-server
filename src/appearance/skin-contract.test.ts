@@ -129,3 +129,16 @@ test("skin HTTP stream/body bounds and disabled transport fail before file prepa
     fetch: (async () => new Response(new ReadableStream({ pull(c) { pulls++; c.enqueue(new Uint8Array(16384)); } }))) as typeof fetch }).check(selection, seed.skin), /SKIN_INTEGRITY_ERROR/);
   assert.ok(pulls <= 10);
 });
+
+test("half and bust require the Converter to advertise each cropped target", () => {
+  for (const scope of ["half", "bust"] as const) {
+    const cropped = { ...selection, scope };
+    assert.throws(() => checkSkinContract(contract, cropped, seed.skin, undefined, policy), /SKIN_UNSUPPORTED/);
+    const current = { ...contract, supported_targets: [
+      ...contract.supported_targets, { ...contract.supported_targets[0]!, output_scope: scope },
+    ] };
+    const { approval } = checkSkinContract(current, cropped, seed.skin, undefined, policy);
+    assert.equal(approval.preview?.croppedScope, scope);
+    assert.deepEqual(approval.supportedIds, ["default", "flesh"]);
+  }
+});
