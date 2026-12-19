@@ -153,7 +153,7 @@ export class InteractiveService {
     }
     let approval: SkinApproval | undefined, skinUnavailable: SkinUnavailable | undefined;
     if (this.deps.skin) {
-      // A cropped scope can never be approved, so say why without asking the Converter.
+      // Head and shoulder-only meshes have no support for embedded skin textures.
       if (!skinSupportsScope(selection.scope)) skinUnavailable = { code: "SKIN_UNSUPPORTED", outputScope: selection.scope };
       else {
         try { approval = await this.deps.skin.check(selection, material, normalized); }
@@ -309,6 +309,17 @@ export class InteractiveService {
     const asset = await this.consume(op, () => this.skin().asset!(op, selection, digest, signal));
     await this.assertDeliverable(op);
     return asset;
+  }
+  async croppedSkinUv(op: Operation, signal?: AbortSignal) {
+    if (!active(op) || !op.stateHash || !op.skin || !op.skinPreview?.croppedScope ||
+        !this.deps.worker.croppedSkinUv)
+      throw new InteractiveError("INTERACTIVE_NOT_READY");
+    const selection = await this.revalidate(op);
+    if (selection.scope !== op.skinPreview.croppedScope)
+      throw new InteractiveError("SKIN_BINDING_MISMATCH");
+    const bytes = await this.consume(op, () => this.deps.worker.croppedSkinUv!(op, signal));
+    await this.assertDeliverable(op);
+    return bytes;
   }
   async variants(op: Operation, signal?: AbortSignal) {
     if (!active(op) || op.exportState !== "ready" || !this.deps.worker.variants)
