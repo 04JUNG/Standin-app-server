@@ -1,3 +1,4 @@
+import { meterRoutes } from "./access/meter.js";
 import { createInteractiveRoutes } from "./interactive-state/routes.js";
 import { interactiveService, interactiveEnabled, selectionPreviewService } from "./interactive-state/runtime.js";
 import { createSemanticRoutes } from "./semantic/routes.js";
@@ -240,6 +241,9 @@ if (config.jobExecutionMode === "sqs" && !config.analysisQueueUrl) {
   throw new Error("ANALYSIS_QUEUE_URL is required when JOB_EXECUTION_MODE=sqs");
 }
 
+if (config.meterSecret && (config.meterSecret.length<32 || !config.accessGateEnabled))
+  throw new Error("AI metering requires a private secret and the access gate");
+const meter = config.meterSecret ? serve({fetch:meterRoutes().fetch,port:config.meterPort}) : null;
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   log.info({
     type: "startup",
@@ -333,6 +337,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
     stopInferenceWatch();
     stopInteractive();
     stopOpsFlush();
+    meter?.close();
     server.close(() => {
       // 버퍼에 남은 알림과 지표를 먼저 밀어낸다. 종료 신호 뒤에는 주기를 기다릴 수 없다.
       void Promise.allSettled([flushAlerts(), flushOpsNow()]).finally(

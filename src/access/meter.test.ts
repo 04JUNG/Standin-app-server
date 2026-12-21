@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { PGlite } from "@electric-sql/pglite";
+import { Hono } from "hono";
+import { pool } from "../db.js";
+import { config } from "../config.js";
+import type { AppEnv } from "../env.js";
+import { ACCESS_SCHEMA } from "./schema.js";
+import { accessAdminRoutes } from "./admin.js";
+import { listCodes, periodNow } from "./ledger.js";
+import { meterRoutes, price } from "./meter.js";
+import { installationAccess } from "./policy.js";
+import { redeemAccessCode } from "./store.js";
+import { DASHBOARD_HTML } from "../ops/dashboard.js";
+
+test("KST grant boundary, cached input, long context and fractional cost",()=>{
+  assert.equal(periodNow(new Date("2026-12-31T14:59:59Z")),"2026-12");
+  assert.equal(periodNow(new Date("2026-12-31T15:00:00Z")),"2027-01");
+  assert.equal(price("gpt-6-luna",{input:1000,cached:500,output:500},1400),21350);
+  assert.equal(price("gpt-6-luna",{input:300000,cached:0,output:1000},1400),4252500);
+  assert.throws(()=>price("unknown",{input:1,cached:0,output:0}));
+  for(const match of DASHBOARD_HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function(match[1]);
+});
+
+test("code management, private receipts, transfer, exhaustion, adjustments and expiry",async()=>{
+  const db=new PGlite();
+  const query=pool.query, connect=pool.connect;
+  const flags={...config};
+  Object.assign(config,{meterSecret:"x".repeat(48),accessCodeKey:"a".repeat(64),accessGateEnabled:true,
+    supporterAccessEnabled:true,accessOperatorInstallations:new Set(["developer"]),usdKrw:1400});
+  Object.assign(pool,{query:db.query.bind(db),connect:async()=>({query:db.query.bind(db),release(){}})});
+  const api=new Hono<AppEnv>();
+  api.use("*",async(c,next)=>{ c.set("reviewer","tester"); await next(); });
+  api.route("/admin",accessAdminRoutes());
+  const meter=meterRoutes();
+  const post=(body:unknown)=>api.request("/admin",{method:"POST",body:JSON.stringify(body)});
+  const send=(body:unknown,secret=config.meterSecret)=>meter.request("/calls",{method:"POST",
+    headers:{Authorization:"Bearer "+secret},body:JSON.stringify(body)});
+  const period=periodNow();
+  try {
+    await db.exec(`CREATE TABLE installations(id text primary key,created_at text,os_name text,app_version text,last_seen_at text);
+      INSERT INTO installations(id) VALUES ('A'),('B'),('developer');`);
+    await db.exec(ACCESS_SCHEMA);
+    await db.exec(ACCESS_SCHEMA);
+    const id=(await (await post({action:"issue",label:"Standin 01"})).json() as {id:string}).id;
+    const other=(await (await post({action:"issue",label:"Standin 02"})).json() as {id:string}).id;
+    const reveal=async(id:string)=>(await (await post({action:"reveal",id,installation:null})).json() as {code:string}).code;
+    const code=await reveal(id);
+    assert.match(code,/^STDN-/);
+    assert.ok(!JSON.stringify(await listCodes(period)).includes(code));
+    assert.ok(await redeemAccessCode("A",code));
+    assert.ok(!await redeemAccessCode("B",code));
+    assert.ok(!await redeemAccessCode("A",await reveal(other)));
+    const summary=async()=> (await listCodes(period)).codes.find(c=>c.id===id)!;
+    assert.equal((await summary()).remaining,150);
+    const reserve={action:"reserve",id:randomUUID(),operation:"analysis",installation:"A",code:id,model:"gpt-6-luna"};
+    const finish={action:"finish",id:reserve.id,usage:{input:1000,cached:500,output:500}};
+    assert.equal((await send(reserve,"wrong")).status,404);
+    assert.equal((await send(reserve)).status,204);
+    assert.equal((await send(reserve)).status,409);
+    const unbind={action:"unbind",id,installation:"A"};
+    assert.equal((await post(unbind)).status,409);
+    assert.equal((await send(finish)).status,204);
+    assert.equal((await send(finish)).status,204);
+    assert.equal((await summary()).remaining,149.97865);
+    assert.equal((await post(unbind)).status,200);
+    assert.equal((await installationAccess("A")).allowed,false);
+    assert.ok(await redeemAccessCode("B",code));
+    assert.equal((await post(unbind)).status,409);
+    assert.equal((await send({...reserve,id:randomUUID()})).status,409);
+    const adjust={action:"adjust",id,delta:10,period,key:randomUUID()};
+    assert.equal((await post(adjust)).status,200);
+    assert.equal((await post(adjust)).status,200);
+    assert.equal((await summary()).remaining,159.97865);
+    assert.equal((await post({...adjust,key:randomUUID(),delta:-160})).status,409);
+    assert.equal((await post({...adjust,key:randomUUID(),delta:-159.97})).status,200);
+    const b={...reserve,id:randomUUID(),installation:"B"};
+    assert.equal((await send(b)).status,204);
+    assert.equal((await send({...b,id:randomUUID()})).status,409);
+    assert.equal((await send({...finish,id:b.id,usage:null})).status,204);
+    const last=randomUUID();
+    assert.equal((await send({...b,id:last})).status,204);
+    assert.equal((await send({...finish,id:last})).status,204);
+    assert.equal((await send({...b,id:randomUUID()})).status,409);
+    const end=await summary();
+    assert.equal(end.remaining,0);
+    assert.equal(end.used,0.03);
+    assert.deepEqual(end.devices.map((d:{device:string})=>d.device),["A","B"]);
+    assert.equal((await send({...reserve,installation:"developer",code:null,id:randomUUID()})).status,204);
+    await db.exec("UPDATE access_changes SET period='2025-01';UPDATE access_calls SET period='2025-01'");
+    assert.equal((await summary()).remaining,150);
+    assert.equal((await post({action:"revoke",id,installation:"B"})).status,200);
+    assert.equal(await redeemAccessCode("A",code),false);
+    assert.equal((await post({action:"enable",id,installation:null})).status,200);
+    assert.equal(await redeemAccessCode("A",code),true);
+    assert.equal((await api.request("/admin/"+id+"/history")).status,200);
+  } finally {
+    Object.assign(pool,{query,connect});Object.assign(config,flags);
+    await db.close();await pool.end();
+  }
+});

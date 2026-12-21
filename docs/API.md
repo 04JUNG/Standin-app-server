@@ -1837,61 +1837,61 @@ GET `/v1/installations/current/body-preferences`는 `pickerVisibility: { hiddenP
 - BFF를 먼저 배포한 뒤 해당 필드를 읽는 클라이언트를 배포한다. 구 BFF에는 새 클라이언트가 표시 체크를 노출하지 않는다.
 - 클라의 CSP 실험용 중복 20종 제거는 제품 목록 정책이다. 계산 자산/카탈로그 ID를 폐기하지 않아 기존 카드와 작업의 원본 연결을 유지한다.
 
-## Closed supporter access
+## 이용 코드와 월별 AI 토큰
 
-When `ACCESS_GATE_ENABLED=true`, every installation-protected product request
-requires an explicitly allowed operator installation or a redeemed, unrevoked
-supporter code. Existing beta installations receive HTTP 403 with
-`ACCESS_CODE_REQUIRED`. Quota exemptions and the dashboard's internal roster
-do not grant access. Operators are explicitly configured through
-`ACCESS_OPERATOR_INSTALLATIONS`.
+설치 인증 후 서버가 모든 제품 요청에 대해 코드 연결을 확인한다. 기본 설정은
+`ACCESS_GATE_ENABLED=true`이며 `ACCESS_OPERATOR_INSTALLATIONS`에 명시된 인증 기기만
+코드와 토큰 차감에서 제외한다. 내부 통계 명단은 권한을 주지 않는다. 기기는 앱 설치 ID와
+기기 토큰으로 식별한다. 앱을 초기화한 경우 새 기기로 취급한다. 설치 등록, 권한 확인,
+선택 동의 관리와 데이터 삭제는 코드 없이 가능하다.
 
-Authenticated installation management remains available for access checks,
-code redemption, optional-consent management and withdrawal/deletion.
-Installation registration remains available so new supporters can redeem a code.
+- `GET /v1/installations/current/access`는 기존 required, allowed, role, codeRegistered,
+  showBetaEndedNotice를 유지한다. 등록된 일반 사용자는 tokens 객체에서 period, monthly,
+  remaining, used를 조회한다. 코드와 관리자 정보는 포함하지 않는다.
+- `POST /v1/installations/current/access/redeem`은 code 문자열을 받는다. 같은 기기의 재시도는
+  멱등이다. 다른 기기와의 중복 연결은 거절한다. 10분에 10회까지 시도할 수 있다.
+  `SUPPORTER_ACCESS_ENABLED=false`는 일반 사용자 이용과 등록을 중단한다.
+- 미등록 기기의 제품 요청은 403 ACCESS_CODE_REQUIRED, 잔액이 없는 기기의 신규 AI 분석은
+  402 AI_TOKENS_EXHAUSTED로 거절한다. 일반 텍스트 검색, 기존 결과 확인과 로컬 처리는
+  토큰을 사용하지 않는다. OPEN_BETA_ENDED_AT 이전 설치는 앱에서 종료 안내를 먼저 본다.
+- 관리자는 기존 운영 대시보드의 **이용 코드** 탭에서 발급, 코드 보기와 복사, 이름 변경,
+  사용 중지와 재개, 기기 연결 해제, 월별 사용량 확인, 당월 지급과 회수를 할 수 있다.
+  연결 해제 후 새 기기에서 같은 코드를 입력한다. 기존 기기는 다음 요청부터 거절되며
+  코드 잔액은 유지된다. 사용 중지는 연결도 해제한다. 사용 재개 시 다시 등록한다.
+- `GET /v1/admin/access-codes?month=YYYY-MM`과 `GET /v1/admin/access-codes/:id/history`,
+  `POST /v1/admin/access-codes`는 기존 관리자 헤더를 요구한다. action은 issue, reveal,
+  label, unbind, revoke, enable, adjust 중 하나다. adjust에는 코드 id, period, 양수 또는
+  음수 delta, 재시도 시 유지할 UUID key가 필요하다. 기기 변경에는 목록에서 읽은 installation을
+  같이 보낸다. 일반 목록에는 원문과 해시가 없으며 관리자 열람과 변경을 기록한다.
 
-- `GET /v1/installations/current/access` returns
-  `{required:boolean,allowed:boolean,role:"operator"|"supporter"|null,codeRegistered:boolean,showBetaEndedNotice:boolean}`.
-- `POST /v1/installations/current/access/redeem` accepts `{code:string}`.
-  Codes are atomically bound to one installation. Retrying on the same
-  installation is idempotent. A used, revoked or invalid code returns
-  `ACCESS_CODE_INVALID` (400), and 10 attempts per 10 minutes returns
-  `ACCESS_CODE_RATE_LIMITED` (429).
-- `SUPPORTER_ACCESS_ENABLED=false` denies supporter requests and redemption
-  while retaining the explicitly configured operator installations.
-- Status responses have `Cache-Control: private, no-store`.
-  Every protected request rechecks the server's current state.
+### 계산과 운영
 
-Codes have no automatic expiration in this release. Operators can revoke one
-with `node scripts/access-codes.mjs revoke <code-id>` after a build. Issue
-single-device codes with
-`node scripts/access-codes.mjs issue <count> <private-output.json> [label]`.
-Plaintext codes are written only to a new mode-0600 output file. The database
-stores only SHA-256 digests. The role grants application use, independently
-of dashboard administrator credentials.
+한국 시간 매월 1일 0시에 새 기간의 잔액이 150토큰으로 시작한다. 지난달 잔액과 임의 조정은
+이월하지 않는다. 차감은 외부 API가 반환한 사용량에 비례한다. 1토큰은 20원이며 내부 정밀도는
+백만분의 1토큰이다. AI_USD_KRW 기본값은 1400이다. 모델별 표준 요율은
+[src/access/meter.ts](../src/access/meter.ts)에서 관리한다. 운영 모델은
+[GPT-6 Luna](https://developers.openai.com/api/docs/pricing)다. 입력 100만 개당 0.10달러,
+캐시 입력 0.01달러, 출력 0.50달러로 계산한다. 272,000개 초과 입력의 장문 요율은 별도로 적용한다.
+청구서의 할인과 세금, 실제 환전 수수료는 포함하지 않는다.
 
-Deploy the BFF and code-entry client, configure the explicit operator IDs,
-then enable the gate in the deployment environment. The BFF and worker
-workflow both preserve these environment settings on subsequent deployment.
+외부 호출 직전에 코드 행을 잠가 사용 가능 잔액에서 최대 1토큰을 임시로 잡아 둔다. 정산 시
+실제 금액을 차감하고 임시 금액을 해제한다. 마지막 호출에서 잔액을 넘어선 금액은 사용자가
+부담하지 않는다. 실제 추정 비용과 차감량은 각각 기록한다. 외부 사용량이 없는 오류는 차감하지
+않으며 응답이 있었으나 후처리에 실패한 경우에도 반환된 사용량은 정산한다. 중단된 호출의
+임시 금액은 6분 뒤 풀린다. 정산 재전송은 호출 UUID당 최초 한 번만 적용한다.
 
+Contabo Compose 내부망에서만 앱 서버의 AI_METER_PORT(8081)를 사용한다. 공개 프록시는 기존
+8080만 연결한다. 앱 서버와 추론 서버의 AI_METER_SECRET은 동일한 무작위 비밀값으로 설정하고
+추론 서버에 AI_METER_URL=http://bff:8081/calls 및 쓰기 가능한 영속 AI_METER_OUTBOX를 설정한다.
+추론 서버의 미전송 정산 기록에는 호출 ID와 사용량만 저장되고 다음 호출 전 재시도한다.
+신규 모델 전환 전 요율을 등록한다. 미등록 모델은 차단된다.
 
-The open-beta thank-you and code entry are separate client screens. Only
-unredeemed installations whose server `created_at` is at or before the fixed
-`OPEN_BETA_ENDED_AT` (ISO-8601 with timezone) see the thank-you, then continue
-to code entry. New installations go directly to code entry. Missing/invalid
-cutoffs never classify new installations as beta users. Freeze this value at
-closure; do not move it forward with each deployment. A download that never
-registered, or an installation whose local identity was reset, cannot be
-identified as an old download from existing records.
-
-Operators and active redeemed installations bypass both screens. Redeemed but
-revoked/disabled installations receive an access-ended screen without code
-reentry. Registration is checked on the server on launch and subsequent
-requests; no local allow flag grants access. Old clients are denied by the same
-server middleware without an update, but need the new client to display the
-two-step UI and redeem codes. Unsupported old clients may receive the existing
-update-required response first. Preview mode and public app updates remain
-separate from installation-protected product APIs.
+ACCESS_CODE_KEY는 앱 서버 전용 32바이트 무작위 키를 64자리 hex로 저장한다. 이 키로 코드 UUID별
+HMAC을 계산하고 DB에는 검증용 해시만 둔다. 키를 잃으면 코드 원문을 복구할 수 없으므로 암호화된
+운영 설정 백업에 포함한다. 기존 해시 전용 코드는 관리자의 원문 조회를 지원하지 않는다.
+초기 교체 명령은 `node scripts/replace-access-codes.mjs <기존 개수> <새 개수>`다. 승인된 기존
+코드 개수가 일치하고 관리형 코드와 진행 중 호출이 없을 때 한 트랜잭션에서만 교체한다.
+교체 뒤에는 대시보드에서 개별 관리한다. 서버 시작이나 재배포로 코드를 재발급하지 않는다.
 
 ### Registered final FBX reuse diagnostics
 

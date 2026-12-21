@@ -12,6 +12,7 @@ import { Hono, type Context } from "hono";
 import { config } from "../config.js";
 import { execute, query, queryOne } from "../db.js";
 import type { AppEnv } from "../env.js";
+import { accessAdminRoutes } from "../access/admin.js";
 import { qualityReviewGuard } from "./qualityAccess.js";
 import { loadInput } from "../inputStorage.js";
 import { getAnalysisFlag, setAnalysisEnabled } from "../limits/flags.js";
@@ -128,6 +129,11 @@ adminRoutes.use("*", async (c, next) => {
 });
 
 adminRoutes.use("*", qualityReviewGuard());
+adminRoutes.use("/access-codes/*", async(c,next)=>{
+  await audit(c,c.req.method==="POST" ? "manage_access_codes" : "read_access_codes");
+  await next();
+});
+adminRoutes.route("/access-codes",accessAdminRoutes());
 adminRoutes.route("/replays", createAdminReplayRoutes(replayService, async (reviewer, replayId, requestId) => {
   await execute(`INSERT INTO admin_access_audit(audit_id,reviewer,action,request_id,occurred_at,replay_id,installation_id)
     VALUES($1,$2,$3,$4,$5,$6,(SELECT installation_id FROM replay_sessions WHERE id=$6))`,

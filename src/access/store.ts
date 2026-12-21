@@ -10,14 +10,14 @@ export function accessCodeHash(code: string): string | null {
 }
 
 export async function readAccessRegistration(installationId: string, db: Executor = pool) {
-  const result = await db.query<{ created_at: string; registered: boolean; active: boolean }>(
+  const result = await db.query<{ created_at: string; registered: boolean; code_id: string | null }>(
     `SELECT i.created_at,
       EXISTS(SELECT 1 FROM supporter_access_codes c WHERE c.installation_id=i.id) AS registered,
-      EXISTS(SELECT 1 FROM supporter_access_codes c WHERE c.installation_id=i.id AND c.revoked_at IS NULL) AS active
+      (SELECT id FROM supporter_access_codes c WHERE c.installation_id=i.id AND c.revoked_at IS NULL) AS code_id
      FROM installations i WHERE i.id=$1`,
     [installationId],
   );
-  return result.rows[0] ?? { created_at: null, registered: false, active: false };
+  return result.rows[0] ?? { created_at: null, registered: false, code_id: null };
 }
 
 export async function consumeAccessAttempt(installationId: string, db: Executor = pool) {
@@ -36,9 +36,17 @@ export async function consumeAccessAttempt(installationId: string, db: Executor 
 export async function redeemAccessCode(installationId: string, code: string, db: Executor = pool) {
   const digest = accessCodeHash(code);
   if (!digest) return false;
+  // The partial unique index also serializes a race to redeem two codes on one device.
   const result = await db.query(`
+    WITH bound AS (
     UPDATE supporter_access_codes SET installation_id=$1,redeemed_at=coalesce(redeemed_at,now())
     WHERE code_hash=$2 AND revoked_at IS NULL AND (installation_id IS NULL OR installation_id=$1)
-    RETURNING id`, [installationId, digest]);
+    RETURNING id)
+    INSERT INTO access_changes(id,code_id,installation_id,period,reviewer,action)
+    SELECT gen_random_uuid(),id,$1,to_char(now() AT TIME ZONE 'Asia/Seoul','YYYY-MM'),'device','redeem' FROM bound
+    RETURNING id`, [installationId, digest]).catch(error => {
+      if(error.code==="23505" && error.constraint==="supporter_access_active_device") return {rows:[]};
+      throw error;
+    });
   return result.rows.length > 0;
 }

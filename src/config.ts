@@ -21,7 +21,11 @@ export const config = {
   metaMarketingVersion: env("META_MARKETING_VERSION"),
   metaMarketingAccountId: env("META_MARKETING_ACCOUNT_ID", "1090943087171654"),
 
-  accessGateEnabled: env("ACCESS_GATE_ENABLED", "false") === "true",
+  accessGateEnabled: parseSwitch("ACCESS_GATE_ENABLED", env("ACCESS_GATE_ENABLED", "true")),
+  accessCodeKey: env("ACCESS_CODE_KEY"),
+  meterSecret: env("AI_METER_SECRET"),
+  meterPort: Number(env("AI_METER_PORT", "8081")),
+  usdKrw: Number(env("AI_USD_KRW", "1400")),
   openBetaEndedAt: env("OPEN_BETA_ENDED_AT"),
   accessOperatorInstallations: parseExemptList(env("ACCESS_OPERATOR_INSTALLATIONS")),
   supporterAccessEnabled: env("SUPPORTER_ACCESS_ENABLED", "true") === "true",

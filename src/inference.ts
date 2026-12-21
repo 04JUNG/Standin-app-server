@@ -212,8 +212,16 @@ export function analysisFailureCode(error: unknown): AnalysisFailureCode {
  * 분석 한 건의 실패를 두 서버 로그에서 하나로 이어 볼 수 있다. 컨텍스트가 없는
  * 경로(기동·타이머)에서는 헤더를 생략한다 — 없는 값을 지어내지 않는다.
  */
+function meterHeaders():Record<string,string> {
+  const ctx=currentContext();
+  return config.meterSecret && ctx?.installationId ? {
+    "X-Standin-Installation":ctx.installationId,
+    ...(ctx.codeId ? {"X-Standin-Code-Id":ctx.codeId} : {}),
+  } : {};
+}
+
 function authHeaders(): Record<string, string> {
-  const h: Record<string, string> = {};
+  const h: Record<string, string> = meterHeaders();
   if (config.inferenceServiceToken) {
     h["Authorization"] = `Bearer ${config.inferenceServiceToken}`;
   }
@@ -645,6 +653,7 @@ async function privateSceneWorkerRequest(path: string, method: "GET" | "POST", v
         redirect: "error",
         headers: {
           "Content-Type": "application/json",
+          ...meterHeaders(),
           Authorization: `Bearer ${deps.token}`,
         },
         ...(method === "POST" ? { body: JSON.stringify(value) } : {}),
@@ -732,7 +741,7 @@ async function privateSceneWorkerRequest(path: string, method: "GET" | "POST", v
 export async function releaseRefine(image: Blob, poseId: string): Promise<unknown> {
   const body = new FormData(); body.append("image", image, "rough.png"); body.append("pose_id", poseId);
   const response = await fetch(`${config.inferenceBaseUrl}/refine/release`, {
-    method: "POST", body, signal: AbortSignal.timeout(310_000), redirect: "error",
+    method: "POST", body, headers:authHeaders(), signal: AbortSignal.timeout(310_000), redirect: "error",
   });
   if (!response.ok) throw new InferenceError(response.status, "release refine failed");
   return response.json();

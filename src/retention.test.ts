@@ -134,7 +134,9 @@ test("consent withdrawal clears refined artifacts, installation audits and the q
 
   const deleted = deletedTables(calls);
   for (const table of [...JOB_SCOPED_TABLES, ...INSTALLATION_SCOPED_TABLES]) {
-    assert.ok(deleted.includes(table), table);
+    if (["supporter_access_codes","access_changes","access_calls"].includes(table)) {
+      assert.ok(texts.some(sql => sql.startsWith(`UPDATE ${table} SET installation_id=NULL`)), table);
+    } else assert.ok(deleted.includes(table), table);
   }
   const jobsAt = deleted.indexOf("jobs");
   for (const table of JOB_SCOPED_TABLES) assert.ok(deleted.indexOf(table) < jobsAt, table);

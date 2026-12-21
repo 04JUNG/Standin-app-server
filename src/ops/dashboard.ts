@@ -1,3 +1,4 @@
+import { ACCESS_HTML, ACCESS_SCRIPT } from "./accessDashboard.js";
 import { MARKETING_ANALYTICS_SCRIPT } from "./marketingDashboard.js";
 import { JOURNEY_DASHBOARD_SCRIPT } from "./marketingJourneyDashboard.js";
 import { BLOG_DASHBOARD_SCRIPT } from "./blogDashboard.js";
@@ -244,6 +245,7 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
   <nav class="tabs" id="tabs" role="tablist" aria-label="관리 대시보드">
     <button data-tab="overview" class="on">개요</button>
     <button data-tab="jobs">작업</button>
+    <button data-tab="access">이용 코드</button>
     <button data-tab="installs">설치</button>
     <button data-tab="gallery">모아 보기</button>
     <button data-tab="metrics">지표</button>
@@ -351,6 +353,7 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
       <div id="productOut"></div>
     </div>
     </section>
+    ${ACCESS_HTML}
     ${CUSTOM_BODIES_HTML}
     <section class="tab" id="tab-marketing">
       <div class="card">
@@ -2323,6 +2326,7 @@ $("galSearch").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && gallery.folder) galleryOpenFolder(gallery.folder);
 });
 
+${ACCESS_SCRIPT}
 ${CUSTOM_BODIES_SCRIPT}
 
 // ── 탭 ───────────────────────────────────────────────────────
@@ -2352,6 +2356,8 @@ function selectTab(name, writeHistory = true) {
   });
   if (name !== 'replay' && $('replayDialog').open) replayClose();
   try { localStorage.setItem(TAB_KEY, name); } catch (error) { /* 저장 못 해도 동작은 같다 */ }
+  if (name === "access") accessGo();
+  else if ($("accessDialog").open) $("accessDialog").close();
   if (name === "marketing") marketingGo();
   if (loadedTabs.has(name)) return;
   loadedTabs.add(name);

@@ -1,3 +1,5 @@
+import { currentContext } from "../requestContext.js";
+import { balance } from "../access/ledger.js";
 import { releaseEnabled, runRelease, downloadRelease, downloadReleasePreview } from "./release.js";
 // POST /v1/analysis/jobs/:jobId/people/:personIndex/refine — 선택 후보 refine 프록시.
 // jobsRoutes 아래에 마운트된다(경로 prefix는 /v1/analysis/jobs).
@@ -99,6 +101,9 @@ export function createRefineRoutes(overrides: Partial<typeof defaults> = {}) {
       .find((p) => p.personIndex === personIndex)
       ?.candidates.find((p) => p.id === candidateId);
     const useRelease = releaseEnabled() && body?.releaseVersion === "RC4";
+    const codeId=currentContext()?.codeId;
+    if (useRelease && codeId && (await balance(codeId)).available<=0)
+      return c.json(errorEnvelope("AI_TOKENS_EXHAUSTED","사용 가능한 토큰이 없습니다. 운영자에게 문의해 주세요.",c.get("requestId")),402);
     if (owned.result?.source === "semantic" || !(useRelease ? owned.result?.candidatesByPerson.length === 1 && releaseCandidateAllowed(selected) : candidateRefineAllowed(selected)))
       return c.json(
         errorEnvelope(
