@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fixturePath } from "./fixturePath.js";
 import { catalog } from "./fixtures.js";
 import { parseCatalog } from "./catalog.js";
 import { neutralMetadata, readNeutral } from "./neutral.js";
@@ -14,7 +15,7 @@ test("approved neutral preview binds body hash and does not expose local path", 
       a = c.assets[0];
     const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2]);
     a.neutralPreview = {
-      path: join(folder, "card.png"),
+      path: fixturePath(folder, "card.png"),
       sha256: sha256Hex(bytes),
       characterSha256: a.assetSha256,
       pose: "attention",

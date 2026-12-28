@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fixturePath } from "./fixturePath.js";
 import { catalog } from "./fixtures.js";
 import { parseCatalog } from "./catalog.js";
 import {
@@ -26,7 +27,7 @@ test("approved shape runtime is bound to shape controls, size and hash", async (
       a = c.assets[0];
     a.shape = spec;
     a.shapeRuntime = {
-      path: join(folder, "rt.ssr"),
+      path: fixturePath(folder, "rt.ssr"),
       sha256: sha256Hex(bytes),
       bytes: bytes.length,
       format: "standin-shape-runtime.v1",
@@ -90,7 +91,7 @@ test("an SSR2 runtime is served only when its header names the catalog's source"
       a.shape = spec;
       a.shapeSource = source;
       a.shapeRuntime = {
-        path: join(folder, "rt2.ssr"),
+        path: fixturePath(folder, "rt2.ssr"),
         sha256: sha256Hex(bytes),
         bytes: bytes.length,
         format: "standin-shape-runtime.v2",
@@ -129,7 +130,7 @@ test("a v1 runtime next to a declared source is served only with the same source
         a = c.assets[0]!;
       a.shape = spec;
       a.shapeSource = source;
-      a.shapeRuntime = { path: join(folder, "rt1.ssr"), sha256: sha256Hex(bytes), bytes: bytes.length, format: "standin-shape-runtime.v1", rules, preset: "BASE" };
+      a.shapeRuntime = { path: fixturePath(folder, "rt1.ssr"), sha256: sha256Hex(bytes), bytes: bytes.length, format: "standin-shape-runtime.v1", rules, preset: "BASE" };
       return { c, a };
     };
     const withSource = ssr1({ rules: source.rules, source: { blendSha256: source.blendSha256, controllerSha256: source.controllerSha256 } });
