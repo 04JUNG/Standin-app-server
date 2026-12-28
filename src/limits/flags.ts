@@ -1,6 +1,6 @@
 // 운영 스위치(kill switch). 값은 DB에 두고 모든 태스크가 같은 값을 읽는다.
 //
-// env로 두면 반영에 ECS 태스크 정의 갱신과 재배포가 필요해 "즉시 중단"이 되지 않는다.
+// env로 두면 반영에 Compose 태스크 정의 갱신과 재배포가 필요해 "즉시 중단"이 되지 않는다.
 import { execute, queryOne } from "../db.js";
 import { errorFields, log } from "../log.js";
 import { notify } from "../notify.js";

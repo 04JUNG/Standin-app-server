@@ -72,7 +72,7 @@ function deletedTables(calls: Call[]): string[] {
 
 test("the schema parser reads the tables this file checks", () => {
   // SCHEMA 형식이 바뀌어 테이블을 못 읽으면 아래 검사가 모두 빈 목록끼리 비교하며 통과한다.
-  for (const table of ["jobs", "installations", "analysis_people", "refined_artifacts", "job_outbox"]) {
+  for (const table of ["jobs", "installations", "analysis_people", "refined_artifacts"]) {
     assert.ok(columns.has(table), table);
   }
   assert.ok(columns.get("admin_access_audit")?.has("installation_id"));

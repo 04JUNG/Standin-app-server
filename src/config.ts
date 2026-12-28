@@ -16,7 +16,7 @@ export function parseSwitch(key: string, value: string): boolean {
 
 export const config = {
   campaignCountsEnabled: env("CAMPAIGN_COUNTS_ENABLED", "false") === "true",
-  // Read-only Marketing API credential. Inject through ECS Secrets, never browser configuration.
+  // Read-only Marketing API credential. Inject through Compose Secrets, never browser configuration.
   metaMarketingToken: env("META_MARKETING_TOKEN"),
   metaMarketingVersion: env("META_MARKETING_VERSION"),
   metaMarketingAccountId: env("META_MARKETING_ACCOUNT_ID", "1090943087171654"),
@@ -143,11 +143,10 @@ export const config = {
   refineInlineThumbnail: process.env.REFINE_INLINE_THUMBNAIL === "1",
 
   /**
-   * 내부 Converter API(V3.2 BVH→FBX). 추론 서버와 **다른 서비스**다 — 별도 ECS service,
+   * 내부 Converter API(V3.2 BVH→FBX). 추론 서버와 **다른 서비스**다 — 별도 Compose service,
    * 별도 포트(8001), Blender 자식 프로세스. ⚠ 추론 서버와 마찬가지로 공개 노출 금지.
    *
-   * 비어 있으면 FBX export를 노출하지 않는다. Phase 5 문서 기준으로 AWS 리소스와 private
-   * endpoint가 아직 확정되지 않았으므로 기본값은 "꺼짐"이다. 배포되면 이 값만 채운다.
+   * 비어 있으면 FBX export를 노출하지 않는다. 기본값은 꺼짐이다.
    */
   converterBaseUrl: env("CONVERTER_BASE_URL"),
   /**
@@ -191,14 +190,9 @@ export const config = {
    * 동시 분석 한도가 1이라 그 설치는 스위퍼가 돌 때까지 아무것도 못 한다.
    */
   analysisTimeoutMs: Number(process.env.ANALYSIS_TIMEOUT_MS ?? 180_000),
-  /** inline은 기존 프로세스 내 실행, sqs는 영속 queue/worker 실행이다. */
-  jobExecutionMode: env("JOB_EXECUTION_MODE", "inline") as "inline" | "sqs",
-  analysisQueueUrl: env("ANALYSIS_QUEUE_URL"),
-  workerVisibilitySeconds: Number(process.env.WORKER_VISIBILITY_SECONDS ?? 180),
-  workerLeaseSeconds: Number(process.env.WORKER_LEASE_SECONDS ?? 180),
   /**
    * 헬스체크의 추론 확인 상한. ⚠ 이게 없으면 추론이 멈출 때 /healthz도 같이 멈추고,
-   * ALB가 멀쩡한 BFF 태스크를 비정상으로 판단해 교체한다.
+   * Caddy가 멀쩡한 BFF 태스크를 비정상으로 판단해 교체한다.
    */
   healthTimeoutMs: Number(process.env.HEALTH_TIMEOUT_MS ?? 3000),
   /** 업로드 상한(bytes). body를 다 읽기 전에 이 값으로 먼저 끊는다. */
@@ -263,7 +257,7 @@ export const config = {
   /**
    * X-Forwarded-For 오른쪽에서 신뢰하는 프록시 홉 수.
    *
-   * 배포는 ALB가 client IP를 XFF 오른쪽 끝에 기록하므로 0이다.
+   * 배포는 Caddy가 client IP를 XFF 오른쪽 끝에 기록하므로 0이다.
    * 프록시가 없는 로컬은 -1로 둔다. ⚠ 이 값을 잘못 키우면 클라가 XFF를 위조해
    * IP 제한을 우회할 수 있다.
    */
@@ -286,12 +280,12 @@ export const config = {
   /**
    * PGHOST가 있으면 접속 문자열 대신 표준 PG* 변수를 쓴다.
    *
-   * 배포(ECS)에서는 RDS가 만든 시크릿을 PGHOST/PGPORT/PGUSER/PGPASSWORD로 그대로
+   * 배포(Compose)에서는 서버 전용 비밀 환경 파일의 접속 정보를 PGHOST/PGPORT/PGUSER/PGPASSWORD로 그대로
    * 주입한다 — 접속 문자열을 따로 조립해 어딘가에 보관할 필요가 없다.
    * 로컬은 PGHOST가 없으므로 위 DATABASE_URL 기본값이 그대로 쓰인다.
    */
   usePgEnvVars: Boolean(process.env.PGHOST),
-  // RDS는 TLS 필수. 로컬 compose는 TLS가 없으므로 기본 off.
+  // TLS가 필요한 PostgreSQL 연결에만 활성화한다.
   databaseSsl: env("DATABASE_SSL", "false") === "true",
   databasePoolMax: Number(process.env.DATABASE_POOL_MAX ?? 10),
 
@@ -316,7 +310,7 @@ export const config = {
    * 장애 알림(디스코드 웹훅). 설계: 마스터독스 「관측성 — 로그·모니터링·디스코드 알림」 §5.
    *
    * ⚠ 웹훅 URL 자체가 비밀이다 — URL을 아는 누구나 그 채널에 글을 쓸 수 있다.
-   *   배포에서는 Secrets Manager의 `standin/discord`에서 주입한다.
+   *   배포에서는 서버 비밀 환경 파일의 `standin/discord`에서 주입한다.
    * 비어 있으면 알림기는 조용히 no-op이다. 로컬은 웹훅 없이 그대로 돈다.
    */
   discord: {

@@ -1,7 +1,7 @@
 // BFF 전용 PostgreSQL(유저·refresh·Job).
 // ⚠ 추론 라이브러리 poses.db와 다른 저장소(PII 분리).
 //
-// SQLite에서 옮겨온 이유: 컨테이너(ECS Fargate)의 디스크는 태스크가 교체되면 사라진다.
+// SQLite에서 옮겨온 이유: 컨테이너(Compose)의 디스크는 태스크가 교체되면 사라진다.
 // 파일 DB를 두면 배포할 때마다 가입한 사용자가 통째로 없어진다.
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
 import { config } from "./config.js";
@@ -11,7 +11,7 @@ import { deleteExpiredRows } from "./retention.js";
 export const pool = new Pool({
   // undefined면 pg가 표준 PG* 환경변수를 읽는다(config.usePgEnvVars 주석 참고).
   connectionString: config.usePgEnvVars ? undefined : config.databaseUrl,
-  // RDS는 TLS를 요구하지만 사설 CA라 체인 검증은 끈다. 로컬(compose)은 TLS 자체가 없다.
+  // PostgreSQL는 TLS를 요구하지만 사설 CA라 체인 검증은 끈다. 로컬(compose)은 TLS 자체가 없다.
   ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
   max: config.databasePoolMax,
 });
@@ -173,16 +173,6 @@ export const SCHEMA = `
     snapshot_id TEXT NOT NULL,
     groups_json TEXT NOT NULL
   );
-
-  -- DB commit과 SQS 전송 사이의 유실을 막는 transactional outbox.
-  CREATE TABLE IF NOT EXISTS job_outbox (
-    job_id           TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
-    created_at       TEXT NOT NULL,
-    published_at     TEXT,
-    publish_attempts INTEGER NOT NULL DEFAULT 0
-  );
-  CREATE INDEX IF NOT EXISTS idx_job_outbox_pending
-    ON job_outbox(created_at) WHERE published_at IS NULL;
 
   CREATE TABLE IF NOT EXISTS analysis_people (
     job_id          TEXT NOT NULL,
@@ -616,7 +606,7 @@ const INIT_LOCK_KEY = 0x5354_4e44; // "STND"
 /**
  * 스키마 준비 + 만료 토큰 청소. 기동 시 1회.
  *
- * ECS는 태스크를 여러 개 동시에 띄우므로 CREATE ... IF NOT EXISTS가 서로 부딪힐 수 있다
+ * Compose는 태스크를 여러 개 동시에 띄우므로 CREATE ... IF NOT EXISTS가 서로 부딪힐 수 있다
  * (Postgres에서 동시 실행하면 duplicate 오류가 난다). advisory lock으로 한 번에 하나만
  * 통과시킨다. 락은 세션 단위라 같은 커넥션에서 잡고 푼다.
  */

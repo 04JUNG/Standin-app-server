@@ -875,7 +875,7 @@ X-Standin-Solver-Version    == chain-transport-v3.2.5
 ```
 
 성공하면 `converter` 구조화 로그(`convert_completed`)에 `conversionId`·`finalBvhSha256`·
-`fbxArtifactSha256`·`artifactKind`를 남긴다. converter의 CloudWatch 로그와 잇는 키가 `conversionId`다.
+`fbxArtifactSha256`·`artifactKind`를 남긴다. converter의 컨테이너 로그와 잇는 키가 `conversionId`다.
 
 mirror는 **converter가 한 번만** 적용한다. BFF가 BVH rotation을 직접 미러링하지 않고, CSP 단계도 같은
 반전을 다시 하지 않는다. 현재는 사용자에게 노출하지 않아 항상 `false`다.
@@ -1587,7 +1587,7 @@ fallbackMode를 high/none으로 승격하지 않는다. preview 객체 자체의
 보관된 조정 BVH가 최종 미리보기와 FBX/BVH 저장에 사용된다. 조정본을 원본 해시와 다르다는
 이유만으로 거절하지 않는다. 참고/생성/문장 직접 입력 및 바인딩 없는 구 결과는 보정하지 않는다.
 
-`REFINE_FEATURE_ENABLED`의 코드 기본값과 예시는 true다. ECS 등의 명시적 false는 비상 스위치로
+`REFINE_FEATURE_ENABLED`의 코드 기본값과 예시는 true다. Compose의 명시적 false는 비상 스위치로
 유지되므로 활성화 배포에서는 true로 설정해야 한다. 추론의 REFINE_ENABLED도 1이어야 한다.
 배포 순서는 추론 → BFF → 클라이언트다. 과거 Job은 소급 승격하지 않으며 새로 분석해야 한다.
 Converter 코드·모델·라이브러리 자산 변경은 필요 없다.

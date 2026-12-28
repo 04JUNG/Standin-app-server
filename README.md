@@ -1,5 +1,11 @@
 # Standin App Server (BFF)
 
+## Contabo 운영 배포
+
+main에 반영되면 GitHub Actions가 CI 통과 후 해당 커밋의 소스를 전용 SSH 키로 보낸다. Contabo에서 linux/amd64 이미지를 빌드하고 BFF만 갱신한다. 다른 브랜치와 PR에서는 운영 키에 접근하지 않는다. 커밋 메시지에 [skip deploy]가 있으면 릴리스를 건너뛴다.
+
+수동 실행의 기본 동작인 build는 이미지와 Compose 설정만 검증한다. deploy는 상태 검사 실패 시 이전 구성으로 복귀한다. 운영 변수, R2 키, 데이터베이스와 데이터 볼륨은 서버가 관리한다. 자세한 절차는 [Standin-infra](https://github.com/04JUNG/Standin-infra)를 참조한다.
+
 Tauri 클라이언트와 도원 추론 서버 사이의 **얇은 앱 서버(BFF)**. Hono/TypeScript.
 
 ```
@@ -64,7 +70,7 @@ docker compose down            # 종료 (DB는 pg-data 볼륨에 유지)
 | `POST` | `/v1/analysis/jobs` 🔒 | ✅ Job 생성 → `/analyze` 백그라운드 호출 (설치별 일일 쿼터 적용, 초과 시 `429`) |
 | `GET` | `/v1/analysis/jobs` 🔒 | ✅ 작업 기록 목록(커서 페이지네이션, `limit`/`cursor`/`status`) |
 | `GET` | `/v1/analysis/jobs/:id` 🔒 | ✅ 상태 폴링 |
-| `DELETE` | `/v1/analysis/jobs/:id` 🔒 | ✅ 기록에서 삭제(진행 중이면 `409`, S3 객체까지) |
+| `DELETE` | `/v1/analysis/jobs/:id` 🔒 | ✅ 기록에서 삭제(진행 중이면 `409`, R2 객체까지) |
 | `GET` | `/v1/analysis/jobs/:id/selections` 🔒 | ✅ 확정 선택 조회(기록 상세 복원용) |
 | `GET` | `/v1/analysis/jobs/:id/result` 🔒 | ✅ 결과(+matchLevel 매핑) |
 | `POST` | `/v1/analysis/jobs/:id/rerun` 🔒 | 🚧 Phase 2 stub(501) |
@@ -73,7 +79,7 @@ docker compose down            # 종료 (DB는 pg-data 볼륨에 유지)
 ## 사용량 제한
 
 오픈베타는 로그인 없이 설치 단위로 쓰므로 서버가 사용량을 강제한다. 카운터 정본은
-**PostgreSQL**(`usage_counters`)이다 — 인메모리로 세면 ECS 태스크 수만큼 한도가 늘어나고
+**PostgreSQL**(`usage_counters`)이다 — 인메모리로 세면 Compose 태스크 수만큼 한도가 늘어나고
 배포마다 초기화된다. 값은 전부 env로 조정하며 **0 이하는 제한 없음**이다.
 
 | env | 기본값 | 의미 |
@@ -84,10 +90,6 @@ docker compose down            # 종료 (DB는 pg-data 볼륨에 유지)
 | `QUOTA_INSTALLATION_CONCURRENT` | 1 | 설치별 동시 분석 개수 |
 | `ANALYSIS_STALE_AFTER_SECONDS` | 300 | 유실 Job 판정 시간 |
 | `ANALYSIS_TIMEOUT_MS` | 180000 | 추론 `/analyze` 상한 |
-| `JOB_EXECUTION_MODE` | `inline` | `inline` 또는 `sqs` 단계적 전환 스위치 |
-| `ANALYSIS_QUEUE_URL` | — | `sqs` 모드에서 사용할 SQS URL |
-| `WORKER_VISIBILITY_SECONDS` | 180 | SQS 메시지 visibility와 heartbeat 기준 |
-| `WORKER_LEASE_SECONDS` | 180 | DB의 worker 실행 lease |
 | `HEALTH_TIMEOUT_MS` | 3000 | `/healthz`의 추론 확인 상한 |
 | `MAX_UPLOAD_BYTES` | 20971520 | 업로드 상한(20MB) |
 | `MAX_IMAGE_PIXELS` | 50000000 | 허용 최대 픽셀 수 |
@@ -98,15 +100,15 @@ docker compose down            # 종료 (DB는 pg-data 볼륨에 유지)
 
 초과하면 `429` + `Retry-After`와 함께 재시도 가능 시각을 준다 → `docs/API.md`의 「사용량 제한」.
 
-⚠ `TRUSTED_PROXY_HOPS`는 배포 체인(`ALB → BFF`) 기준 **0**이고, 프록시가 없는 로컬은
-**-1**이다. ALB는 자신이 관측한 client IP를 XFF 오른쪽 끝에 append하므로, 클라가 채울 수 있는
-왼쪽 값은 믿지 않는다. CloudFront처럼 client IP 오른쪽에 주소가 하나 더 생기는 프록시를 넣으면
+⚠ `TRUSTED_PROXY_HOPS`는 배포 체인(`Caddy → BFF`) 기준 **0**이고, 프록시가 없는 로컬은
+**-1**이다. Caddy는 자신이 관측한 client IP를 XFF 오른쪽 끝에 append하므로, 클라가 채울 수 있는
+왼쪽 값은 믿지 않는다. Cloudflare처럼 client IP 오른쪽에 주소가 하나 더 생기는 프록시를 넣으면
 값을 1로 바꾼다. **이 값을 실제 체인보다 크게 잡으면 IP 제한이 우회될 수 있다.** IP는 원문 대신
 `/64`(IPv6) 정규화 후 해시로만 저장한다.
 
 ### 사용자가 뭘 돌렸는지 본다
 
-성공·실패와 에러코드는 S3가 아니라 RDS에 있다. S3에는 파일(원본 이미지·조정본 BVH)만 있다.
+성공·실패와 에러코드는 PostgreSQL에 기록한다. Cloudflare R2에는 파일(원본 이미지·조정본 BVH)만 있다.
 
 브라우저가 가장 빠르다 — 운영 대시보드(`/v1/admin/ops/dashboard?token=...`) 맨 아래 「설치 조회」
 패널에서 **설치 목록**으로 누가 있는지 보고, 한 곳을 골라 작업 기록을 연다.
@@ -131,7 +133,7 @@ curl -s "$BFF/v1/admin/review/jobs/$JOB_ID" -H "X-Beta-Admin-Token: $TOKEN"
 `admin_access_audit`에 전원이 `beta-reviewer`로 남아 누가 누구의 사진을 열었는지 복원할 수 없고,
 한 명이 팀을 떠날 때 전원의 토큰을 갈아야 한다.
 
-`standin/<env>/beta-review-token` 시크릿 값을 JSON으로 두면 앱이 사람별로 가른다.
+`BETA_REVIEW_ADMIN_TOKEN` 시크릿 값을 JSON으로 두면 앱이 사람별로 가른다.
 
 ```json
 { "보라": "48자-무작위", "도원": "48자-무작위", "동원": "48자-무작위" }
@@ -143,71 +145,7 @@ curl -s "$BFF/v1/admin/review/jobs/$JOB_ID" -H "X-Beta-Admin-Token: $TOKEN"
 
 값이 JSON이 아니면 예전처럼 단일 토큰으로 읽는다. **앱을 먼저 배포하고 시크릿을 나중에 바꿔도 된다.**
 
-전환 순서:
-
-```bash
-# 1. 사람 수만큼 토큰을 만든다(로그에 남기지 않는다)
-aws secretsmanager get-random-password --region ap-northeast-2 --password-length 48 --exclude-punctuation --query RandomPassword --output text
-```
-
-```bash
-# 2. 시크릿 값을 JSON으로 교체한다
-aws secretsmanager put-secret-value --region ap-northeast-2 --secret-id standin/production/beta-review-token --secret-string file://reviewers.json
-```
-
-```bash
-# 3. BFF를 강제 재배포한다 — ECS는 태스크를 띄울 때 시크릿을 읽는다
-aws ecs update-service --region ap-northeast-2 --cluster "$ECS_CLUSTER" --service "$BFF_SERVICE" --force-new-deployment
-```
-
-3번을 빠뜨리면 돌고 있는 태스크가 옛 값을 계속 쓴다. 교체 뒤에는 각자 자기 토큰으로 열고,
-대시보드 우측 상단에 자기 이름이 뜨는지 확인한다 — 그 이름이 곧 열람 기록에 남는 이름이다.
-
-#### 나눠 주는 쪽
-
-**토큰 셋이 한 시크릿 안에 있으므로 팀원에게 시크릿 읽기 IAM을 주면 안 된다.** 읽을 수 있으면
-서로의 토큰도 보이고, 그 순간 감사 로그의 이름이 "누가 열었는가"를 보장하지 못한다. 시크릿은
-한 사람이 쥐고 각자에게 자기 것만 1:1로 건넨다.
-
-한 사람 것만 꺼낸다(키가 한글이면 대괄호 표기를 쓴다).
-
-```bash
-aws secretsmanager get-secret-value --secret-id standin/production/beta-review-token --region ap-northeast-2 --query SecretString --output text | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s)['도원']))"
-```
-
-토큰만 주면 상대가 주소를 조립하다 오타가 난다. **바로 열리는 주소**를 만들어 건네는 편이 낫다.
-
-```bash
-aws secretsmanager get-secret-value --secret-id standin/production/beta-review-token --region ap-northeast-2 --query SecretString --output text | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write('https://api.standinpose.com/v1/admin/ops/dashboard?token='+JSON.parse(s)['도원']))" | clip
-```
-
-비밀번호 관리자의 공유 항목이 가장 낫고, 여의치 않으면 1:1 DM이다. 단톡방은 피한다 — 거기
-올라가는 순간 누구 것인지 구분이 무의미해진다. 받은 사람은 자기 비밀번호 관리자에 저장한다.
-**AWS로는 자기 토큰을 다시 조회할 수 없다.**
-
-#### 주기적으로 갈 때
-
-토큰에는 **만료가 없다.** 시크릿에 자동 회전(`RotationEnabled`)을 걸어 두지 않았고, CDK의
-`generateSecretString`은 생성 시점에만 적용되므로 `cdk deploy`를 몇 번 돌려도 값은 그대로다.
-한 번 새면 영원히 유효하다는 뜻이다 — DM 기록, 스크린샷, 공용 PC 브라우저 어디든.
-
-그래서 사람이 빠질 때와, 그런 일이 없어도 분기에 한 번은 간다. 사람별 토큰이라 **그 사람 것만**
-갈면 된다.
-
-```bash
-# 1. 새 토큰 하나를 만들어 reviewers.json의 그 사람 항목만 바꾼다
-aws secretsmanager get-random-password --region ap-northeast-2 --password-length 48 --exclude-punctuation --query RandomPassword --output text
-```
-
-```bash
-# 2~3. 위 전환 순서의 put-secret-value → BFF 강제 재배포를 그대로 반복한다
-```
-
-옛 토큰은 재배포가 끝나는 순간 죽는다. 누가 언제 무엇을 열었는지는 `admin_access_audit`의
-`reviewer`·`occurred_at`으로 확인한다.
-
-전체 추이는 `GET /v1/admin/ops`와 대시보드(`/v1/admin/ops/dashboard`)로 본다. 자세한 응답은
-[docs/API.md](docs/API.md)의 「관리자 품질 검토」 절.
+운영자는 안전한 난수로 각 토큰을 만들고 Contabo의 BFF 전용 비밀 환경 파일에서 해당 항목을 교체한다. BFF를 다시 생성한 뒤 기존 토큰의 접근 거부와 새 토큰의 표시 이름을 확인한다. 값을 Git이나 배포 로그에 기록하지 않는다.
 
 ### Kill switch
 
@@ -234,8 +172,7 @@ src/
 ├─ db.ts           PostgreSQL(pg): Pool·스키마 초기화(advisory lock)·쿼리 헬퍼
 ├─ limits/         사용량 제한(정책 계산·Postgres 카운터·429 번역)
 ├─ imageHeader.ts  업로드 이미지 헤더에서 실제 크기 읽기(위조·폭탄 방어)
-├─ jobs/           Job 생성·폴링·transactional outbox·SQS runner
-├─ worker.ts       SQS 수신·lease 획득·S3 입력 로드·추론 실행
+├─ jobs/           Job 생성·폴링·프로세스 내 비동기 분석 실행
 ├─ auth/           routes(register/login/verify/refresh/logout) · tokens · users(Postgres) · mailer
 │  └─ oauth/       소셜 로그인(google·kakao·naver) 레지스트리 + start/callback
 ├─ users/          GET /me
@@ -248,12 +185,10 @@ src/
 Phase 0 ✅  Job 래핑·BVH 프록시·헬스.
 Phase 1 ✅  인증(JWT+refresh 회전·argon2·/users/me·보호 라우트) + 유저·refresh·Job **PostgreSQL 영속**.
 Phase 2     rerun(excludeCandidateIds)·matchLevel 실데이터 보정·레이트리밋.
-Phase 3 ✅  transactional outbox + SQS Worker로 Job 실행 분리(`inline` 롤백 모드 유지).
 ```
 
 ## 알려진 TODO
 - `matchLevel` 임계값은 시드값 → `Standin-server/docs/SEARCH_EVAL`로 보정 필요.
 - 회원가입 하드닝: 레이트리밋·봇 방지 미포함(Phase 2). 이메일 인증은 구현됨.
 - 소셜 로그인은 provider 키가 있어야 동작(없으면 `PROVIDER_UNAVAILABLE`). 데스크톱 토큰 전달은 `OAUTH_SUCCESS_REDIRECT`(딥링크) 필요.
-- `JOB_EXECUTION_MODE=inline`은 롤백용 fire-and-forget 경로다. 운영 전환 후 `sqs` 모드와 Worker/DLQ 알람을 사용한다.
 - 추론 서버는 **무인증·내부용** → 공개 노출 금지, BFF만 공개 엣지.

@@ -480,7 +480,6 @@ export async function listConfirmedSelections(jobId: string): Promise<
 export async function setJobInput(
   id: string,
   input: { s3Key: string | null; sha256: string; originalName?: string | null },
-  enqueue = false,
 ): Promise<void> {
   await transaction(async (client) => {
     const now = new Date().toISOString();
@@ -489,17 +488,10 @@ export async function setJobInput(
          input_stored_at = $4, updated_at = $4, input_original_name = $5 WHERE id = $1`,
       [id, input.s3Key, input.sha256, now, input.originalName ?? null],
     );
-    if (enqueue) {
-      await client.query(
-        `INSERT INTO job_outbox (job_id, created_at)
-         VALUES ($1, $2) ON CONFLICT (job_id) DO NOTHING`,
-        [id, now],
-      );
-    }
   });
 }
 
-/** SQS는 at-least-once다. lease를 원자적으로 획득한 worker 하나만 실행한다. */
+/** 작업 소유권을 원자적으로 획득한다. */
 export async function claimJob(
   id: string,
   workerId: string,

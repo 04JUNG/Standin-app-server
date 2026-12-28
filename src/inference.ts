@@ -486,7 +486,7 @@ export async function inferenceStatus(): Promise<{
 
 export async function health(): Promise<boolean> {
   try {
-    // ⚠ 상한이 없으면 추론이 멈출 때 /healthz도 같이 멈춘다. ALB는 그걸 BFF 장애로
+    // ⚠ 상한이 없으면 추론이 멈출 때 /healthz도 같이 멈춘다. Caddy는 그걸 BFF 장애로
     //   읽고 멀쩡한 태스크를 교체한다 — 추론 장애가 BFF 장애로 번지는 경로다.
     const res = await fetch(`${config.inferenceBaseUrl}/healthz`, {
       headers: authHeaders(),
