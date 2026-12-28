@@ -91,7 +91,10 @@ export function parseCardChange(
 export function parseSelectionChange(raw: unknown): SelectionChange {
   const v = obj(raw);
   mutation(v);
-  only(v, ["intent", "characterId", "shape", "expectedRevision", "mutationId"]);
+  only(v, ["intent", "characterId", "shape", "cardId", "expectedRevision", "mutationId"]);
+  if ("cardId" in v && (v.intent !== "manual" || !v.shape ||
+      typeof v.cardId !== "string" || !CARD_ID.test(v.cardId)))
+    throw new BodyError("INVALID_INPUT", 400);
   if (
     !["inherit", "auto", "manual"].includes(String(v.intent)) ||
     (v.intent === "manual" ? !id(v.characterId) : "characterId" in v)

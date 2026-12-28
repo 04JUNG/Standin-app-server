@@ -1375,7 +1375,8 @@ BVH downloads and final FBX/refined/cropped export contracts are unchanged.
 
 체형 커스텀에서 만든 체형을 이름 붙인 카드("주인공 A")로 저장하고, 새 작업은 마지막으로 직접 고른 체형으로 시작한다. 카드는 설치(installation) 단위로 body-preferences 안에 저장된다.
 
-- `GET .../body-preferences`는 `cards: [{ cardId, name, characterId, controls, createdAt, updatedAt }]`와 `lastUsed: { characterId, controls | null, usedAt } | null`을 반환한다. 과거 수치는 카드로 마이그레이션한다(아래).
+- `supportsCardSelection: true`인 설정 응답에 한해 클라이언트는 직접 고른 카드의 `cardId`를 `manual`과 `shape.controls`에 더해 전송할 수 있다. 서버는 현재 설치의 카드와 모델·수치를 대조한다. 일치하지 않으면 `409 BODY_PREFERENCE_CONFLICT`를 반환한다. 카드 이름은 저장하지 않는다. 수치가 같은 카드도 사람별 선택과 다음 작업의 시작 체형에서 구분한다. 프리셋·직접 조절 시 `cardId`는 null이고 과거 기록에서는 생략될 수 있다. 카드 변경·삭제 후에도 기존 작업의 몸과 수치는 유지된다.
+- `GET .../body-preferences`는 `cards: [{ cardId, name, characterId, controls, createdAt, updatedAt }]`와 `lastUsed: { characterId, controls | null, usedAt, cardId? } | null`을 반환한다. 과거 수치는 카드로 마이그레이션한다(아래).
 - `POST .../body-preferences/cards` `{ name, characterId, controls, expectedRevision, mutationId }` — 카드 추가. `PUT .../cards/{cardId}` `{ name?, characterId?, controls?, expectedRevision, mutationId }` — 이름 변경·수치 변경(하나 이상). `DELETE .../cards/{cardId}` `{ expectedRevision, mutationId }`. 셋 다 응답은 GET과 같은 설정 전체이고 `revision`이 1 오른다(설정 PUT과 같은 revision·mutationId 규칙, 충돌은 `409 BODY_PREFERENCE_CONFLICT`).
   - 이름은 앞뒤 공백을 지운 1–24자(`400 INVALID_CARD_NAME`). 카드는 수치 조절이 열린 체형만(`409 SHAPE_UNSUPPORTED`), controls는 카탈로그의 수치 규칙으로 정규화한다(`400 INVALID_SHAPE`). 최대 48장(`409 CARD_LIMIT`), 없는 카드는 `404 CARD_NOT_FOUND`. 카탈로그 프리셋은 카드가 아니다 — 이름을 바꾸거나 지울 수 없다.
   - 카드의 성별은 따로 저장하지 않는다. `characterId`(기준 체형)의 종류를 따른다.
