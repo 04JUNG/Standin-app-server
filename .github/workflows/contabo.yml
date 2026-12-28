@@ -24,9 +24,13 @@ jobs:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
 
+  acquisition:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/acquisition-test.yml
+
   release:
     if: github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip deploy]')
-    needs: [checks]
+    needs: [checks, acquisition]
     environment: contabo-production
     runs-on: ubuntu-latest
     timeout-minutes: 100

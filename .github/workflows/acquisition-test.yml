@@ -1,5 +1,6 @@
 name: Acquisition PostgreSQL test
 on:
+  workflow_call:
   pull_request:
     branches: [main, develop]
 permissions:
