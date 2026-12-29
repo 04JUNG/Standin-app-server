@@ -10,6 +10,7 @@ export interface SkinPreview {
   schema: "skin-preview-v1";
   skin: SkinContext["skin"];
   assetVersion: string;
+  croppedScope?: "half" | "bust";
   assetManifestSha256: string;
   compatibility: { characterId: string; characterSha256: string; previewMesh: string; vertices: number;
     bones: number; polygonIndicesSha256: string; weightsSha256: string; trianglesSha256: string };
@@ -21,6 +22,7 @@ export function skinPreview(context: SkinContext, characterId: string): SkinPrev
   if (!texture) throw new InteractiveError("SKIN_UNSUPPORTED");
   return { schema: "skin-preview-v1", skin: context.skin, assetVersion: context.assetVersion,
     assetManifestSha256: context.assetManifestSha256,
+    ...(context.croppedScope ? { croppedScope: context.croppedScope } : {}),
     compatibility: { characterId, characterSha256: a.characterSha256, previewMesh: a.previewMesh, vertices: a.vertices,
       bones: a.bones, polygonIndicesSha256: a.polygonIndicesSha256, weightsSha256: a.weightsSha256, trianglesSha256: a.trianglesSha256 },
     uv: { sha256: a.uvSha256, bytes: a.uvBytes }, texture };
@@ -28,17 +30,18 @@ export function skinPreview(context: SkinContext, characterId: string): SkinPrev
 export function checkSkinPreviewModel(preview: SkinPreview | undefined, model: { meshes: { name: string; positions: unknown[]; triangles: number[][] }[]; bones: unknown[] }) {
   if (!preview) return;
   const pin = preview.compatibility, mesh = model.meshes[0];
-  if (model.meshes.length !== 1 || !mesh || mesh.name !== pin.previewMesh || mesh.positions.length !== pin.vertices ||
-    model.bones.length !== pin.bones || hash(mesh.triangles) !== pin.trianglesSha256)
+  if (model.meshes.length !== 1 || !mesh || mesh.name !== pin.previewMesh || model.bones.length !== pin.bones ||
+    (preview.croppedScope ? mesh.positions.length >= pin.vertices :
+      mesh.positions.length !== pin.vertices || hash(mesh.triangles) !== pin.trianglesSha256))
     throw new InteractiveError("SKIN_UV_INCOMPATIBLE");
 }
 /** Same pin for binary states: triangleIndexJson(triangles) is the canonical JSON the v1 `hash` digests. */
 export function checkSkinPreviewBinaryModel(preview: SkinPreview | undefined, model: SolvedModelV2) {
   if (!preview) return;
   const pin = preview.compatibility, mesh = model.meshes[0];
-  if (model.meshes.length !== 1 || !mesh || mesh.name !== pin.previewMesh || mesh.vertexCount !== pin.vertices ||
-    model.bones.length !== pin.bones ||
-    sha256Hex(Buffer.from(triangleIndexJson(mesh.triangles), "ascii")) !== pin.trianglesSha256)
+  if (model.meshes.length !== 1 || !mesh || mesh.name !== pin.previewMesh || model.bones.length !== pin.bones ||
+    (preview.croppedScope ? mesh.vertexCount >= pin.vertices :
+      mesh.vertexCount !== pin.vertices || sha256Hex(Buffer.from(triangleIndexJson(mesh.triangles), "ascii")) !== pin.trianglesSha256))
     throw new InteractiveError("SKIN_UV_INCOMPATIBLE");
 }
 type UvVerdict = "ok" | "invalid" | "unavailable";
