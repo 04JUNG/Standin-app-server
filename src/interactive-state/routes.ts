@@ -294,6 +294,18 @@ export function createInteractiveRoutes(
       "X-Skin-Asset-SHA256": digest, "X-Standin-State-Hash": operation.stateHash!,
       "X-Standin-Revision": String(operation.revision) } });
   });
+  r.get(`${INTERACTIVE_PATH}/:operationId/skin-uv`, async (c) => {
+    const operation = await op(c);
+    const bytes = await service.croppedSkinUv(operation, c.req.raw.signal);
+    return new Response(bytes, { headers: {
+      "Content-Type": "application/gzip",
+      "Content-Length": String(bytes.length),
+      "Cache-Control": "private, no-store",
+      "X-Skin-Asset-SHA256": sha256Hex(bytes),
+      "X-Standin-State-Hash": operation.stateHash!,
+      "X-Standin-Revision": String(operation.revision),
+    } });
+  });
   r.get(`${INTERACTIVE_PATH}/:operationId/variants`, async (c) => {
     const operation = await op(c),
       bytes = await service.variants(operation, c.req.raw.signal);

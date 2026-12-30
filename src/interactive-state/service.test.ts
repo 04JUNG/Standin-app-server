@@ -968,7 +968,7 @@ test("approved asset replacement invalidates ready skin bytes and changes the ne
   } finally { await s.pg.close(); }
 });
 
-test("head says why skins are unavailable: cropped scope without a Converter call, otherwise the skin code", async () => {
+test("head checks skin support for half and bust, and rejects head scopes before Converter", async () => {
   const s = await setup();
   type Head = { operation: unknown; skinExport: { available: boolean; supportedIds: string[] }; skinUnavailable?: unknown };
   const head = async (skin?: unknown) => await (await s.request("?" + new URLSearchParams({ candidateId: "candidate",
@@ -988,7 +988,12 @@ test("head says why skins are unavailable: cropped scope without a Converter cal
     // Clients up to 2.10.4 parse skinExport strictly: an available capability gains no keys.
     assert.deepEqual(Object.keys(body.skinExport).sort(), ["available", "supportedIds", "version"]);
     assert.equal(body.skinExport.available, true); assert.ok(!("skinUnavailable" in body));
-    for (const scope of ["half", "bust", "shoulder_head", "head"] as const) {
+    for (const scope of ["half", "bust"] as const) {
+      s.state.scope = scope; s.state.skinChecks = 0;
+      assert.equal((await head(flesh)).skinExport.available, true);
+      assert.equal(s.state.skinChecks, 1);
+    }
+    for (const scope of ["shoulder_head", "head"] as const) {
       s.state.scope = scope; s.state.skinChecks = 0;
       for (const skin of [flesh, undefined]) {
         body = await head(skin);
