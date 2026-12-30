@@ -1,3 +1,5 @@
+import { balance } from "../access/ledger.js";
+import { amendContext } from "../requestContext.js";
 import { accessManagementRequest, installationAccess } from "../access/policy.js";
 import type { MiddlewareHandler } from "hono";
 import { config } from "../config.js";
@@ -50,6 +52,7 @@ export function createRequireInstallation(
       );
     }
     c.set("installationId", installation.id);
+    amendContext({installationId:installation.id});
     if (config.accessGateEnabled && !accessManagementRequest(c.req.method, c.req.path)) {
       const permission = await access(installation.id);
       if (!permission.allowed)
@@ -57,6 +60,13 @@ export function createRequireInstallation(
           permission.codeRegistered ? "이용 권한이 종료되었습니다." :
             permission.showBetaEndedNotice ? "오픈베타가 종료되었습니다. 이용 코드를 등록해 주세요." :
               "이용 코드를 등록해 주세요.", c.get("requestId")),403);
+      amendContext({codeId:permission.codeId});
+      if (permission.codeId && c.req.method==="POST" &&
+          c.req.path==="/v1/analysis/jobs" &&
+          (await balance(permission.codeId)).available<=0) {
+        return c.json(errorEnvelope("AI_TOKENS_EXHAUSTED",
+          "사용 가능한 토큰이 없습니다. 다음 달 충전을 기다리거나 운영자에게 문의해 주세요.",c.get("requestId")),402);
+      }
     }
     await next();
   };

@@ -29,7 +29,7 @@ export const JOB_SCOPED_TABLES = [
 ] as const;
 
 /** jobs(id) ON DELETE CASCADE라 jobs 행과 함께 사라지는 테이블. */
-export const CASCADE_TABLES = ["job_outbox", "replay_job_links", "replay_artifact_receipts", "interactive_heads", "interactive_operations", "interactive_history_frames", "semantic_snapshots"] as const;
+export const CASCADE_TABLES = ["replay_job_links", "replay_artifact_receipts", "interactive_heads", "interactive_operations", "interactive_history_frames", "semantic_snapshots"] as const;
 
 /**
  * installation_id 칸이 있는 테이블. 작업 밖 분석 이벤트, 작업 없는 export 기록, 설치 단위
@@ -39,6 +39,8 @@ export const INSTALLATION_SCOPED_TABLES = [
   "journey_links",
   "supporter_access_attempts",
   "supporter_access_codes",
+  "access_calls",
+  "access_changes",
   "interactive_history_frames",
   "interactive_operations",
   "interactive_heads",
@@ -101,7 +103,6 @@ export async function deleteJobs(client: SqlClient, selection: JobSelection): Pr
       selection.params,
     );
   }
-  // job_outbox는 jobs(id) ON DELETE CASCADE로 함께 지워진다.
   await client.query(`DELETE FROM jobs WHERE id IN (${selection.ids})`, selection.params);
 }
 
@@ -118,7 +119,14 @@ export async function deleteInstallationData(
     params: [installationId],
   });
   for (const table of INSTALLATION_SCOPED_TABLES) {
-    await client.query(`DELETE FROM ${table} WHERE installation_id = $1`, [installationId]);
+    // An installation may be erased without destroying or refilling a reusable code.
+    if (table === "supporter_access_codes") {
+      await client.query("UPDATE supporter_access_codes SET installation_id=NULL, redeemed_at=NULL WHERE installation_id=$1", [installationId]);
+    } else if (table === "access_calls" || table === "access_changes") {
+      await client.query(`UPDATE ${table} SET installation_id=NULL WHERE installation_id=$1`, [installationId]);
+    } else {
+      await client.query(`DELETE FROM ${table} WHERE installation_id = $1`, [installationId]);
+    }
   }
   // 주간 쿼터 카운터는 subject가 설치 ID다. 창이 끝나면 만료 청소가 지우지만, 철회한 설치의
   // ID를 그때까지 남길 이유가 없다.

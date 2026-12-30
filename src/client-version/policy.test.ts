@@ -48,6 +48,7 @@ function app(storedVersion: string) {
             appVersion: storedVersion,
           }
         : null,
+      async () => ({required:true,allowed:true,role:"operator" as const,codeRegistered:false,showBetaEndedNotice:false}),
     ),
   );
   app.all("*", (c) => c.json({ ok: true }));

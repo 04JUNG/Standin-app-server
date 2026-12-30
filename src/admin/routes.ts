@@ -12,6 +12,7 @@ import { Hono, type Context } from "hono";
 import { config } from "../config.js";
 import { execute, query, queryOne } from "../db.js";
 import type { AppEnv } from "../env.js";
+import { accessAdminRoutes } from "../access/admin.js";
 import { qualityReviewGuard } from "./qualityAccess.js";
 import { loadInput } from "../inputStorage.js";
 import { getAnalysisFlag, setAnalysisEnabled } from "../limits/flags.js";
@@ -100,7 +101,7 @@ import { readFile } from "node:fs/promises";
 export const adminRoutes = new Hono<AppEnv>();
 
 /**
- * 검토자 목록은 기동 시 한 번만 만든다. 시크릿은 ECS가 태스크를 띄울 때 주입하므로
+ * 검토자 목록은 기동 시 한 번만 만든다. 시크릿은 Compose가 태스크를 띄울 때 주입하므로
  * 값을 바꾸면 어차피 재배포가 필요하다 — 요청마다 다시 파싱할 이유가 없다.
  */
 const REVIEWERS = parseReviewers(config.betaReviewAdminToken);
@@ -128,6 +129,11 @@ adminRoutes.use("*", async (c, next) => {
 });
 
 adminRoutes.use("*", qualityReviewGuard());
+adminRoutes.use("/access-codes/*", async(c,next)=>{
+  await audit(c,c.req.method==="POST" ? "manage_access_codes" : "read_access_codes");
+  await next();
+});
+adminRoutes.route("/access-codes",accessAdminRoutes());
 adminRoutes.route("/replays", createAdminReplayRoutes(replayService, async (reviewer, replayId, requestId) => {
   await execute(`INSERT INTO admin_access_audit(audit_id,reviewer,action,request_id,occurred_at,replay_id,installation_id)
     VALUES($1,$2,$3,$4,$5,$6,(SELECT installation_id FROM replay_sessions WHERE id=$6))`,
@@ -522,7 +528,7 @@ adminRoutes.get("/review/installations", async (c) => {
  * GET /v1/admin/review/installations/:id/jobs — 설치 하나의 작업 기록.
  *
  * 이 목록이 없으면 아래 `/review/jobs/:id`를 쓰기 위해 jobId를 이미 알고 있어야 한다.
- * RDS는 isolated 서브넷이라 직접 질의할 수 없으므로, jobId를 모르는 운영자에게 남는
+ * PostgreSQL는 isolated 서브넷이라 직접 질의할 수 없으므로, jobId를 모르는 운영자에게 남는
  * 길은 컨테이너 로그·디스코드 알림·S3 prefix를 뒤지는 것뿐이었다. 어떤 설치가 무엇을
  * 돌렸고 무엇이 실패했는지 보려고 원본 이미지 버킷을 여는 것은 접근 범위가 과하다.
  *

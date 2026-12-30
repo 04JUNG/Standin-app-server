@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import { MINIMUM_CLIENT_VERSION } from '../client-version/policy.js';
 import {pool,SCHEMA} from '../db.js';
 import {acquisitionRoutes,acquisitionSummary} from './acquisition.js';
@@ -19,6 +19,13 @@ test('PostgreSQL: atomic first touch, cohort deduplication, no pre-consent use, 
         VALUES($1,$2,'2026-08-02',$3,$3,$3,$4,'windows','test','x64','ko')`,[id,hash,date,MINIMUM_CLIENT_VERSION]);
     }
     const request=(id:string,method:string,creative='meta-poster-a')=>acquisitionRoutes.request('/',{method,headers:{'Content-Type':'application/json','X-Installation-Id':id,'X-Device-Token':token},...(method==='POST'?{body:JSON.stringify({creative,consent:true,version:'2026-10-29'})}:{})});
+    // Exercise the production access gate before testing acquisition rules.
+    const denied=await request('inst_acq_old','POST');
+    assert.equal(denied.status,403);
+    for(const id of ['inst_acq_p','inst_acq_v','inst_acq_old']){
+      await pool.query(`INSERT INTO supporter_access_codes(id,code_hash,label,installation_id,redeemed_at)
+        VALUES($1,$2,'acquisition fixture',$3,now())`,[randomUUID(),createHash('sha256').update(id).digest('hex'),id]);
+    }
     assert.equal((await request('inst_acq_old','POST')).status,409);
     const races=await Promise.all([request('inst_acq_p','POST'),request('inst_acq_p','POST','meta-hook-a')]);
     assert.deepEqual(races.map(r=>r.status).sort(),[200,409]);

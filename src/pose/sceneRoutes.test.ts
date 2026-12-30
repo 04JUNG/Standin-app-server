@@ -64,7 +64,7 @@ function setup(refinement = false, shared = new Map<string, Uint8Array>(), store
     id: state.installationId,
     consentVersion: config.consentVersion,
     appVersion: storedVersion ?? "0.2.0",
-  })));
+  }), async () => ({required:true,allowed:true,role:"operator" as const,codeRegistered:false,showBetaEndedNotice:false})));
   protectedArtifact.get("*", c => c.body(fbx));
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {

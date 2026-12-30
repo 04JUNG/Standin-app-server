@@ -1,3 +1,5 @@
+import { installationAccess } from "../access/policy.js";
+import { config } from "../config.js";
 import { progressWriter } from "./progressStream.js";
 import { beginProgress, writeProgress, type ProgressFence } from "./progressStore.js";
 import { analysisFailureDetails } from "./failure.js";
@@ -71,6 +73,11 @@ export async function runAnalysisJob(
     let cut: CutResult;
     let rankingFailure: { error: unknown } | undefined;
     try {
+      if (config.meterSecret && initial.installationId) {
+        const access=await installationAccess(initial.installationId);
+        if(!access.allowed) throw new Error("Job installation is no longer authorized");
+        amendContext({installationId:initial.installationId,codeId:access.codeId});
+      }
       cut = await analyze(file, hint, writer?.push, value => { fallback = value; });
     } catch (error) {
       if (!fallback) throw error;

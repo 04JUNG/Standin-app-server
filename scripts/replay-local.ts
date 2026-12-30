@@ -17,12 +17,11 @@ process.env.BETA_REVIEW_ADMIN_TOKEN = /^[a-f0-9]{48}$/.test(
 )
   ? previous.adminToken
   : randomBytes(24).toString("hex");
-// This local launcher never sends email/Slack or talks to AWS queues.
+// This local launcher never sends email/Slack.
 process.env.DISCORD_WEBHOOK_ALERT = "";
 process.env.DISCORD_WEBHOOK_WARN = "";
 process.env.DISCORD_WEBHOOK_OPS = "";
 process.env.SMTP_HOST = "";
-process.env.JOB_EXECUTION_MODE = "inline";
 const db = new PGlite(resolve(root, "postgres"));
 const { pool } = await import("../src/db.js");
 const raw = async (sql: string, params?: unknown[]) => {
