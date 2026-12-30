@@ -2,6 +2,7 @@
 import { config } from "../config.js";
 import { randomUUID } from "node:crypto";
 import { log } from "../log.js";
+import { sha256Hex } from "./client.js";
 import {
   InteractiveError,
   hash,
@@ -234,6 +235,21 @@ export function createInteractiveWorker(
         mediaType === undefined ? {} : { mediaType }),
     export: (op, signal) => json(path(op, "export"), "POST", owner(op), signal, undefined, op.operationId),
     file: (op, signal) => request(path(op, "file"), "GET", owner(op), signal, undefined, op.operationId),
+    async croppedSkinUv(op, signal) {
+      let digest: string | null = null;
+      const bytes = await request(path(op, "skin-uv"), "GET", owner(op), signal, undefined, op.operationId, {
+        mediaType: "application/gzip",
+        responseHeaders: (headers) => {
+          if (headers.get("X-Standin-State-Hash") !== op.stateHash)
+            throw new InteractiveError("SKIN_BINDING_MISMATCH");
+          digest = headers.get("X-Skin-Asset-SHA256");
+        },
+      });
+      if (!digest || bytes.length < 2 || bytes.length > 16 * 1024 * 1024 ||
+          bytes[0] !== 0x1f || bytes[1] !== 0x8b || sha256Hex(bytes) !== digest)
+        throw new InteractiveError("SKIN_INTEGRITY_ERROR");
+      return bytes;
+    },
     variants: (op, signal) =>
       request(path(op, "variants"), "GET", owner(op), signal),
     async cancel(op) {

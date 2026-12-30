@@ -1,8 +1,9 @@
 /** Exact live contract intersected with independent immutable asset/CSP pins. */
 import { z } from "zod";
 import type { Appearance } from "./model.js";
-import { skinSchema, skinSupportsScope, type Skin } from "./skin.js";
+import { isCroppedSkinScope, skinSchema, skinSupportsScope, type Skin } from "./skin.js";
 import { SKIN_EXPRESSION, type SkinAssetPin, type SkinContext } from "./skin-proof.js";
+import { supportedOutline } from "./support.js";
 import { skinPreview } from "./skin-preview.js";
 import { approvedSkins } from "./skin-pins.js";
 import { hash, InteractiveError, SHA } from "../interactive-state/model.js";
@@ -25,7 +26,7 @@ export const skinContractSchema = z.object({ version: z.literal("fbx-skin-v1"), 
   enabled: z.boolean(), assets_available: z.boolean(), csp_certified: z.boolean(), acceptance_scope: z.literal("posed-fbx-import"),
   runtime_revision: sha, asset_manifest_sha256: sha, asset_version: z.string().min(1).max(100),
   skins: z.array(skinId).max(6), supported_targets: z.array(z.object({ character_id: z.string().min(1).max(200),
-    character_sha256: sha, output_scope: z.literal("full"), skin_ids: z.array(skinId).min(1).max(5) }).strict()).max(100),
+    character_sha256: sha, output_scope: z.enum(["full", "half", "bust"]), skin_ids: z.array(skinId).min(1).max(5) }).strict()).max(300),
   candidate_models: z.record(z.string().max(200), model), assets: z.array(asset).max(256),
   zero: z.literal("default-legacy-byte-preserving"), order: z.tuple([z.literal("skin"), z.literal("outline")]),
 }).strict();
@@ -52,12 +53,15 @@ export function checkSkinContract(raw: unknown, selection: ResolvedSelection, sk
   }
   if (!checkedAsset("uv", null, pin.uvSha256, pin.uvBytes)) throw new InteractiveError("SKIN_UV_INCOMPATIBLE");
   const width = appearance?.width ?? 0;
+  const croppedScope = isCroppedSkinScope(selection.scope) ? selection.scope : undefined;
+  if (croppedScope && width > 0 && !supportedOutline(selection.characterId, pin.characterSha256, croppedScope, width))
+    throw new InteractiveError("SKIN_UNSUPPORTED");
   const supportedIds = skinSchema.shape.id.options.filter(id => id !== "default" &&
     c.skins.includes(id) && targets[0].skin_ids.includes(id) && !!pin.textures[id] &&
     checkedAsset("texture", id, pin.textures[id]!.sha256, pin.textures[id]!.bytes) &&
     !!pin.previewTextures[id] && checkedAsset("preview-texture", id, pin.previewTextures[id]!.sha256, pin.previewTextures[id]!.bytes) &&
     policy.certifiedTargets.some(t => t.characterId === selection.characterId && t.characterSha256 === pin.characterSha256 &&
-      t.scope === selection.scope && t.skinId === id && width >= t.minOutlineWidth && width <= t.maxOutlineWidth));
+      t.scope === "full" && t.skinId === id && (croppedScope ? t.minOutlineWidth === 0 : width >= t.minOutlineWidth && width <= t.maxOutlineWidth)));
   const chosen = skin?.id ?? supportedIds[0];
   if (!chosen || chosen === "default" || !supportedIds.includes(chosen)) throw new InteractiveError("SKIN_UNSUPPORTED");
   const selectedSkin: Skin = { version: "fbx-skin-v1", id: chosen };
@@ -67,6 +71,6 @@ export function checkSkinContract(raw: unknown, selection: ResolvedSelection, sk
     weightsSha256: pin.weightsSha256, previewMesh: pin.previewMesh, trianglesSha256: pin.trianglesSha256, uvSha256: pin.uvSha256, uvBytes: pin.uvBytes, texture: pin.textures[chosen],
     outputScope: selection.scope, skin: selectedSkin, outlineWidth: width });
   const context: SkinContext = { runtimeRevision: c.runtime_revision, assetManifestSha256: c.asset_manifest_sha256,
-    assetVersion: c.asset_version, asset: pin, skin: selectedSkin, approvalIdentity };
+    assetVersion: c.asset_version, asset: pin, skin: selectedSkin, approvalIdentity, croppedScope };
   return { context, approval: { identity: approvalIdentity, preview: skinPreview(context, selection.characterId), supportedIds: ["default" as const, ...supportedIds] }, contract: c };
 }

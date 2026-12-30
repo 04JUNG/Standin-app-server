@@ -12,9 +12,9 @@ export function nondefaultSkin(value?: Skin): Skin | undefined {
 export const skinMessage = (code: string) => code === "SKIN_UNSUPPORTED" || code === "SKIN_UV_INCOMPATIBLE"
   ? "이 저장 형식은 선택한 스킨을 아직 지원하지 않아요."
   : "스킨 파일을 준비하지 못했어요. 다시 시도해 주세요.";
-/** Approved skin assets and CSP evidence cover only uncropped full meshes. The Converter crops every
- * other output scope (`converter/framing.py::crop_meshes`), so its vertices never match the pinned UV. */
-export const skinSupportsScope = (scope: BodyScope) => scope === "full";
+export const isCroppedSkinScope = (scope: BodyScope): scope is "half" | "bust" =>
+  scope === "half" || scope === "bust";
+export const skinSupportsScope = (scope: BodyScope) => scope === "full" || isCroppedSkinScope(scope);
 const UNAVAILABLE_CODES = ["SKIN_UNSUPPORTED", "SKIN_UV_INCOMPATIBLE", "SKIN_DISABLED", "SKIN_NOT_CSP_CERTIFIED",
   "SKIN_ASSETS_UNAVAILABLE", "SKIN_UNAVAILABLE", "SKIN_INTEGRITY_ERROR"] as const;
 /** Why the owned head reports `skinExport.available=false`. `outputScope` is present only when the
