@@ -56,7 +56,6 @@ import {
   updateJob,
 } from "./store.js";
 import { runAnalysisJob } from "./runner.js";
-import { dispatchPendingJobs } from "./queue.js";
 import { currentCapabilities } from "../characters/service.js";
 import { refineRoutes } from "../refine/routes.js";
 import { isAnalysisEnabled } from "../limits/flags.js";
@@ -196,7 +195,6 @@ jobsRoutes.post("/", async (c) => {
         sha256: stored.sha256,
         originalName: safeOriginalName(file.name),
       },
-      config.jobExecutionMode === "sqs",
     );
   } catch {
     await updateJob(job.id, {
@@ -214,24 +212,7 @@ jobsRoutes.post("/", async (c) => {
       503,
     );
   }
-  if (config.jobExecutionMode === "sqs") {
-    void dispatchPendingJobs().catch((error) => {
-      log.error({
-        type: "queue_dispatch",
-        jobId: job.id,
-        errorCode: "QUEUE_DISPATCH_FAILED",
-        ...errorFields(error),
-      });
-      notify({
-        severity: "P2",
-        code: "QUEUE_DISPATCH_FAILED",
-        message:
-          "새 분석 작업을 SQS에 즉시 발행하지 못했습니다. Outbox에서 재시도합니다.",
-      });
-    });
-  } else {
-    void runAnalysisJob(job.id, file); // migration rollback path
-  }
+  void runAnalysisJob(job.id, file);
   return c.json(
     { jobId: job.id, status: job.status, createdAt: job.createdAt },
     202,

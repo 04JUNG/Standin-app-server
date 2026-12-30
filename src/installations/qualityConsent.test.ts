@@ -80,6 +80,7 @@ test("actual PostgreSQL schema/routes: optional consent, future jobs only, withd
     "old clients/defaults never opt in",
   );
   const installationId = registered.installationId as string;
+  await db.query("INSERT INTO supporter_access_codes(id,code_hash,label,installation_id,redeemed_at) VALUES(gen_random_uuid(),'fixture','test',$1,now())",[installationId]);
   const headers = {
     "Content-Type": "application/json",
     "X-Installation-Id": installationId,

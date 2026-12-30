@@ -13,6 +13,7 @@ export interface RequestContext {
   requestId: string;
   jobId?: string;
   installationId?: string;
+  codeId?: string;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();

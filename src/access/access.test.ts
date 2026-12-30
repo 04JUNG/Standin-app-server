@@ -3,6 +3,7 @@ import test from "node:test";
 import { createHash, randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { Hono } from "hono";
+import { periodNow } from "./ledger.js";
 import { ACCESS_SCHEMA } from "./schema.js";
 import { accessCodeHash, redeemAccessCode } from "./store.js";
 import { createAccessRoutes } from "./routes.js";
@@ -69,7 +70,7 @@ test("closed access covers old clients, all product routes, atomic redeem and re
     const normalized = " stdn 12345678 12345678 12345678 12345678 ";
     const response = await call("supporter", "/v1/installations/current/access/redeem", normalized);
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { required: true, allowed: true, role: "supporter", codeRegistered: true, showBetaEndedNotice: false });
+    assert.deepEqual(await response.json(), { required: true, allowed: true, role: "supporter", codeRegistered: true, showBetaEndedNotice: false, tokens:{period:periodNow(),monthly:150,remaining:150,used:0} });
     assert.equal((await call("supporter", paths[0])).status, 200);
     assert.equal((await call("supporter", "/v1/installations/current/access/redeem", code)).status, 200);
     assert.equal((await call("other", "/v1/installations/current/access/redeem", code)).status, 400);

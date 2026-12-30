@@ -305,7 +305,7 @@ poseRoutes.get("/:id/export", async (c) => {
         ? error
         : new ConverterError("CONVERTER_FAILED", "converter call failed");
     // 양쪽 로그를 잇는 유일한 키가 conversion_id다. 우리 jobId와 함께 남기지 않으면
-    // converter의 CloudWatch 로그에서 어떤 사용자 작업이 실패했는지 되짚을 수 없다.
+    // converter의 컨테이너 로그에서 어떤 사용자 작업이 실패했는지 되짚을 수 없다.
     log.warn({
       type: "converter",
       event: "convert_failed",

@@ -548,6 +548,7 @@ test("actual HTTP routes enforce installation authentication, admin boundary and
       i === inst && token === "fixture"
         ? { id: inst, consentVersion: "2026-08-02", appVersion: "0.2.0" }
         : null,
+      async () => ({required:true,allowed:true,role:"operator" as const,codeRegistered:false,showBetaEndedNotice:false}),
     );
     app.use("/v1/replays", auth);
     app.use("/v1/replays/*", auth);
@@ -928,7 +929,7 @@ test("job replay links open the dedicated tab, refresh their filter and leave ot
   };
   const buttons = ["overview", "metrics", "ops", "replay"].map(tab => node("", tab));
   const sections = buttons.map(b => node("tab-" + b.dataset.tab));
-  const elements = new Map(["replayDialog", "drawer", "replayPanel"].map(id => [id, node(id)]));
+  const elements = new Map(["replayDialog", "drawer", "replayPanel", "accessDialog"].map(id => [id, node(id)]));
   const location = { hash: "#metrics" };
   const loadedTabs = new Set(["overview", "ops", "metrics"]);
   let requests = 0, metricRequests = 0, closed = 0, persisted = 0;

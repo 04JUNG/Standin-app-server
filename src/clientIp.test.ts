@@ -2,12 +2,12 @@ import { strict as assert } from "node:assert";
 import test from "node:test";
 import { forwardedClientIp, ipBucketKey, normalizeIpKey } from "./clientIp.js";
 
-test("배포 체인(ALB 직결)에서는 오른쪽 끝을 신뢰한다", () => {
+test("배포 체인(Caddy 직결)에서는 오른쪽 끝을 신뢰한다", () => {
   assert.equal(forwardedClientIp("203.0.113.7", 0), "203.0.113.7");
 });
 
 test("XFF를 위조해도 실제 IP가 선택된다", () => {
-  // ALB가 관측한 client IP를 오른쪽 끝에 append하므로 앞쪽 위조값은 무시된다.
+  // Caddy가 관측한 client IP를 오른쪽 끝에 append하므로 앞쪽 위조값은 무시된다.
   const spoofed = "1.1.1.1, 2.2.2.2, 203.0.113.7";
   assert.equal(forwardedClientIp(spoofed, 0), "203.0.113.7");
   const a = forwardedClientIp("9.9.9.9, 203.0.113.7", 0)!;
@@ -26,7 +26,7 @@ test("체인이 홉 수보다 짧으면 신뢰하지 않는다", () => {
   assert.equal(forwardedClientIp("203.0.113.7", 3), null);
 });
 
-test("CloudFront 같은 추가 프록시가 있으면 오른쪽 주소 수만큼 건너뛴다", () => {
+test("Cloudflare 같은 추가 프록시가 있으면 오른쪽 주소 수만큼 건너뛴다", () => {
   assert.equal(forwardedClientIp("203.0.113.7, 130.176.1.9", 1), "203.0.113.7");
 });
 

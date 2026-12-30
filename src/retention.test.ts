@@ -72,7 +72,7 @@ function deletedTables(calls: Call[]): string[] {
 
 test("the schema parser reads the tables this file checks", () => {
   // SCHEMA 형식이 바뀌어 테이블을 못 읽으면 아래 검사가 모두 빈 목록끼리 비교하며 통과한다.
-  for (const table of ["jobs", "installations", "analysis_people", "refined_artifacts", "job_outbox"]) {
+  for (const table of ["jobs", "installations", "analysis_people", "refined_artifacts"]) {
     assert.ok(columns.has(table), table);
   }
   assert.ok(columns.get("admin_access_audit")?.has("installation_id"));
@@ -134,7 +134,9 @@ test("consent withdrawal clears refined artifacts, installation audits and the q
 
   const deleted = deletedTables(calls);
   for (const table of [...JOB_SCOPED_TABLES, ...INSTALLATION_SCOPED_TABLES]) {
-    assert.ok(deleted.includes(table), table);
+    if (["supporter_access_codes","access_changes","access_calls"].includes(table)) {
+      assert.ok(texts.some(sql => sql.startsWith(`UPDATE ${table} SET installation_id=NULL`)), table);
+    } else assert.ok(deleted.includes(table), table);
   }
   const jobsAt = deleted.indexOf("jobs");
   for (const table of JOB_SCOPED_TABLES) assert.ok(deleted.indexOf(table) < jobsAt, table);

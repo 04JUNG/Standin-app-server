@@ -1,3 +1,4 @@
+import { meterRoutes } from "./access/meter.js";
 import { createInteractiveRoutes } from "./interactive-state/routes.js";
 import { interactiveService, interactiveEnabled, selectionPreviewService } from "./interactive-state/runtime.js";
 import { createSemanticRoutes } from "./semantic/routes.js";
@@ -24,7 +25,6 @@ import { authRoutes } from "./auth/routes.js";
 import { usersRoutes } from "./users/routes.js";
 import { jobsRoutes } from "./jobs/routes.js";
 import { failStaleJobs } from "./jobs/store.js";
-import { dispatchPendingJobs } from "./jobs/queue.js";
 import { characterRoutes } from "./characters/routes.js";
 import { poseRoutes } from "./pose/routes.js";
 import { createSceneRoutes } from "./pose/sceneRoutes.js";
@@ -236,10 +236,10 @@ await initDb().catch(async (err) => {
   });
   process.exit(1);
 });
-if (config.jobExecutionMode === "sqs" && !config.analysisQueueUrl) {
-  throw new Error("ANALYSIS_QUEUE_URL is required when JOB_EXECUTION_MODE=sqs");
-}
 
+if (config.meterSecret && (config.meterSecret.length<32 || !config.accessGateEnabled))
+  throw new Error("AI metering requires a private secret and the access gate");
+const meter = config.meterSecret ? serve({fetch:meterRoutes().fetch,port:config.meterPort}) : null;
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   log.info({
     type: "startup",
@@ -259,7 +259,7 @@ notify({
   },
 });
 
-// 추론 서버는 ALB에 붙어 있지 않아 밖에서 아무도 보지 않는다. BFF가 대신 지켜본다.
+// 추론 서버는 Caddy에 붙어 있지 않아 밖에서 아무도 보지 않는다. BFF가 대신 지켜본다.
 const stopInferenceWatch = startInferenceWatch();
 const stopInteractive = interactiveEnabled() ? interactiveService.start() : () => {};
 // 요청 지표를 1분 롤업으로 저장하고 추론 서버 지표도 함께 긁어 온다(계획 3단계).
@@ -285,7 +285,7 @@ maintenanceTimer.unref();
 // 유실된 Job 정리. 24시간 주기 유지보수로는 너무 느리다 — 동시 분석 한도가 1이라
 // running인 채로 남은 Job 하나가 그 설치를 계속 막는다.
 const sweepStaleJobs = () =>
-  (config.jobExecutionMode === "inline" ? failStaleJobs() : Promise.resolve(0))
+  failStaleJobs()
     .then((count) => {
       if (count === 0) return;
       log.warn({ type: "stale_jobs_swept", count, errorCode: "STALE_JOBS" });
@@ -307,32 +307,14 @@ void sweepStaleJobs();
 const staleJobTimer = setInterval(() => void sweepStaleJobs(), 60 * 1000);
 staleJobTimer.unref();
 
-// 요청 직후 전송이 실패해도 outbox를 주기적으로 재발행한다.
-const outboxTimer = setInterval(() => {
-  if (config.jobExecutionMode === "sqs") {
-    void dispatchPendingJobs().catch((error) => {
-      log.error({
-        type: "queue_dispatch",
-        errorCode: "QUEUE_DISPATCH_FAILED",
-        ...errorFields(error),
-      });
-      notify({
-        severity: "P2",
-        code: "QUEUE_DISPATCH_FAILED",
-        message: "BFF가 대기 중인 분석 작업을 SQS에 발행하지 못했습니다.",
-      });
-    });
-  }
-}, 5000);
-outboxTimer.unref();
-
-// ECS는 태스크를 교체할 때 SIGTERM을 보낸다. 진행 중 요청을 마치고 커넥션을 정리한다.
+// Compose는 태스크를 교체할 때 SIGTERM을 보낸다. 진행 중 요청을 마치고 커넥션을 정리한다.
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
     log.info({ type: "shutdown", msg: `${signal} 수신 — 종료합니다.`, signal });
     stopInferenceWatch();
     stopInteractive();
     stopOpsFlush();
+    meter?.close();
     server.close(() => {
       // 버퍼에 남은 알림과 지표를 먼저 밀어낸다. 종료 신호 뒤에는 주기를 기다릴 수 없다.
       void Promise.allSettled([flushAlerts(), flushOpsNow()]).finally(
