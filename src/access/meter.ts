@@ -12,7 +12,8 @@ import { balance, KRW_PER_TOKEN, LedgerError, lockCode, PENDING, periodNow, UNIT
 function rates(model:string, input:number) {
   switch (model) {
     case "gpt-6-luna": return input > 272000 ? [0.20,0.02,0.75] : [0.10,0.01,0.50];
-    case "gemini-2.5-flash": return [0.30,0.03,2.50];
+    case "gemini-2.5-flash":
+    case "gemini-3.5-flash-lite": return [0.30,0.03,2.50];
     case "gemini-3.5-flash": return [1.50,0.15,9];
     default: throw new LedgerError("unpriced model");
   }

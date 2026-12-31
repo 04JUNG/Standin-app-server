@@ -19,6 +19,8 @@ test("KST grant boundary, cached input, long context and fractional cost",()=>{
   assert.equal(periodNow(new Date("2026-12-31T15:00:00Z")),"2027-01");
   assert.equal(price("gpt-6-luna",{input:1000,cached:500,output:500},1400),21350);
   assert.equal(price("gpt-6-luna",{input:300000,cached:0,output:1000},1400),4252500);
+  assert.equal(price("gemini-3.5-flash-lite",{input:1000,cached:500,output:500},1400),99050);
+  assert.equal(price("gemini-3.5-flash",{input:1000,cached:500,output:500},1400),372750);
   assert.throws(()=>price("unknown",{input:1,cached:0,output:0}));
   for(const match of DASHBOARD_HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function(match[1]);
 });
@@ -94,6 +96,15 @@ test("code management, private receipts, transfer, exhaustion, adjustments and e
     assert.equal(await redeemAccessCode("A",code),false);
     assert.equal((await post({action:"enable",id,installation:null})).status,200);
     assert.equal(await redeemAccessCode("A",code),true);
+    const lite={...reserve,id:randomUUID(),model:"gemini-3.5-flash-lite"};
+    assert.equal((await send(lite)).status,204);
+    assert.equal((await send({...finish,id:lite.id})).status,204);
+    assert.equal((await summary()).remaining,149.90095);
+    assert.equal((await summary()).used,0.09905);
+    const rejected={...lite,id:randomUUID()};
+    assert.equal((await send(rejected)).status,204);
+    assert.equal((await send({...finish,id:rejected.id,usage:null})).status,204);
+    assert.equal((await summary()).remaining,149.90095);
     assert.equal((await api.request("/admin/"+id+"/history")).status,200);
   } finally {
     Object.assign(pool,{query,connect});Object.assign(config,flags);
