@@ -953,6 +953,7 @@ test("a hand-picked body becomes the next job's starting body without a revision
     const prefs = rows.preferences as ReturnType<typeof defaultPreferences>;
     assert.equal(prefs.revision, 7);
     assert.deepEqual(prefs.lastUsed, {
+      cardId: null,
       characterId: "character-1",
       controls: { height: 190, physique: 0 },
       usedAt: at.toISOString(),
@@ -1138,5 +1139,39 @@ test("presentation-only jobs resolve the original body snapshot and persist nume
       ),
       /BODY_NOT_APPLICABLE/,
     );
+  });
+});
+
+test("explicit card survives identical controls, new job, replay and re-open", async () => {
+  const c = shaped();
+  const rec = { status: "disabled" as const, body: null, reasonCodes: [] };
+  await withFlagAsync(true, async () => {
+    for (const height of [178, 185]) {
+      const { db, rows } = memoryDb(resolveBody(0, snapshot(defaultPreferences(), c), rec, c, ["pose-a"]));
+      const cards = ["a", "b"].map((cardId) => ({
+        cardId, characterId: "character-1", controls: { height }, name: cardId, createdAt: "", updatedAt: "",
+      }));
+      rows.preferences = { ...defaultPreferences(), cards };
+      const request = { intent: "manual", characterId: "character-1", cardId: "b",
+        shape: { controls: { height } }, expectedRevision: 0, mutationId: "pick-card-1" };
+      for (const invalid of [{ cardId: "../a" }, { shape: undefined }, { intent: "inherit" }])
+        assert.throws(() => parseSelectionChange({ ...request, ...invalid }));
+      const change = parseSelectionChange(request);
+      const pick = (input: typeof change) => writeSelection(db, "owner", "job_test", 0, input, deps);
+      await assert.rejects(pick({ ...change, cardId: "missing" }), /BODY_PREFERENCE_CONFLICT/);
+      await assert.rejects(pick({ ...change, shape: { controls: { height: 181 } } }), /BODY_PREFERENCE_CONFLICT/);
+      assert.equal(rows.selection.selectionRevision, 0);
+      assert.equal((await pick(change)).cardId, "b");
+      assert.equal((await pick(change)).cardId, "b");
+      await assert.rejects(pick({ ...change, cardId: "a" }), /IDEMPOTENCY_CONFLICT/);
+      assert.equal((await readSelection(db, "owner", "job_test", 0, c)).cardId, "b");
+      const prefs = rows.preferences as ReturnType<typeof defaultPreferences>;
+      assert.equal(presentPreferences(prefs, c).supportsCardSelection, true);
+      assert.equal(prefs.lastUsed?.cardId, "b");
+      assert.equal(resolveBody(1, snapshot(prefs, c), rec, c, ["pose-a"]).cardId, "b");
+      const reset = await pick({ ...change, mutationId: "pick-base-2", expectedRevision: 1, cardId: undefined, shape: undefined });
+      assert.equal(reset.cardId, null);
+      assert.equal((rows.preferences as typeof prefs).lastUsed?.cardId, null);
+    }
   });
 });

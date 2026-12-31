@@ -67,6 +67,8 @@ export interface BodyCard {
 }
 /** The body the user last picked by hand. New jobs start with it in `last_used` mode. */
 export interface LastUsedBody {
+  /** Missing on legacy rows, null for an explicit preset or slider edit. */
+  cardId?: string | null;
   characterId: string;
   /** Null = the cataloged body as is. */
   controls: Record<string, number> | null;
@@ -88,7 +90,7 @@ export interface BodyPreferences {
 export interface BodyPolicy {
   preferences: BodyPreferences;
   /** Resolved at capture time so a later catalog change cannot reshape a running job. */
-  lastUsed?: { body: BodyRef; shape: BodyShape | null } | null;
+  lastUsed?: { body: BodyRef; shape: BodyShape | null; cardId?: string | null } | null;
   /** Catalog identity captured for the first-use male base, independent of recommendations. */
   firstUseDefault?: BodyRef | null;
 }
@@ -104,6 +106,8 @@ export interface BodyRecommendation {
 }
 export type BodyIntent = "inherit" | "manual" | "auto";
 export interface BodySelection {
+  /** Display identity only. Geometry always comes from the stored body and shape. */
+  cardId?: string | null;
   schemaVersion: "body-selection.v1";
   personIndex: number;
   intent: BodyIntent;
@@ -253,9 +257,10 @@ function lastUsedBody(
     ? catalog.assets.find((a) => a.characterId === last.characterId)
     : undefined;
   if (!last || !asset) return null;
-  if (!last.controls) return currentLastUsed({ body: bodyRef(asset), shape: null }, catalog);
+  const identity = last.cardId === undefined ? {} : { cardId: last.cardId };
+  if (!last.controls) return currentLastUsed({ body: bodyRef(asset), shape: null, ...identity }, catalog);
   try {
-    return { body: bodyRef(asset), shape: bodyShape(asset, last.controls) };
+    return { body: bodyRef(asset), shape: bodyShape(asset, last.controls), ...identity };
   } catch {
     return null;
   }
@@ -311,7 +316,10 @@ export function resolveBody(
       try {
         const asset = catalog.assets.find((a) => sameBody(a, last.body))!;
         const shape = last.shape ? bodyShape(asset, last.shape.controls) : null;
-        return { ...use(last.body, "last_used"), shape };
+        return {
+          ...use(last.body, "last_used"), shape,
+          ...(last.cardId === undefined ? {} : { cardId: last.cardId }),
+        };
       } catch {
         /* Invalid remembered controls use the common base, never the plain old body. */
       }

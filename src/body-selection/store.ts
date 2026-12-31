@@ -76,6 +76,7 @@ export const CARD_NAME_MAX = 24;
 /** Id of the card made from an older "내 기본값" (shapeDefault) when cards are first read. */
 export const MIGRATED_CARD_ID = "my-default";
 export interface SelectionChange extends Mutation {
+  cardId?: string;
   intent: BodyIntent;
   characterId?: string;
   /** Manual only: `{ controls }` for a shape-capable asset. */
@@ -121,6 +122,7 @@ function effectivePolicy(policy: BodyPolicy): BodyPolicy {
 
 /** Preferences as the client sees them: stored value plus what the catalog allows. */
 export type PresentedPreferences = BodyPreferences & {
+  supportsCardSelection?: true;
   shapeEditable?: ReturnType<typeof presentShapeEditable>;
 };
 export function presentPreferences(
@@ -130,6 +132,7 @@ export function presentPreferences(
   const normalized = effectivePreferences(normalizePreferences(value));
   return {
     ...normalized,
+    supportsCardSelection: true,
     pickerVisibility: (() => {
       const visible = normalized.pickerVisibility ?? defaultPickerVisibility();
       return { ...visible, hiddenPresetIds: [...new Set(visible.hiddenPresetIds.map(id => {
@@ -378,6 +381,7 @@ async function recordLastUsed(
   db: BodyDb,
   owner: string,
   value: BodySelection,
+  catalog: BodyCatalog,
   now: () => Date,
 ) {
   if (value.resolvedSource !== "manual" || !value.resolvedBody) return;
@@ -385,9 +389,24 @@ async function recordLastUsed(
     owner,
   ]);
   const current = await readPreferences(db, owner);
+  if (value.cardId) {
+    // Verify under the same installation lock as card edits. Never use another
+    // installation's card, or apply a stale card after its measurements changed.
+    const card = cardsOf(current).find((c) => c.cardId === value.cardId);
+    const asset = catalog.assets.find((a) => a.characterId === value.resolvedBody!.characterId);
+    if (!asset || !card || card.characterId !== asset.characterId)
+      throw new BodyError("BODY_PREFERENCE_CONFLICT", 409);
+    try {
+      if (bodyShape(asset, card.controls)?.shapeSha256 !== value.shape?.shapeSha256)
+        throw new BodyError("BODY_PREFERENCE_CONFLICT", 409);
+    } catch (e) {
+      shapeError(e);
+    }
+  }
   await storePreferences(db, owner, {
     ...current,
     lastUsed: {
+      cardId: value.cardId ?? null,
       characterId: value.resolvedBody.characterId,
       controls: value.shape?.controls ?? null,
       usedAt: now().toISOString(),
@@ -648,6 +667,7 @@ export async function writeSelection(
     change.characterId ?? null,
     change.expectedRevision,
     ...(change.shape ? [change.shape] : []),
+    ...(change.cardId ? [change.cardId] : []),
   ]);
   const catalog = deps.catalog();
   if (previous.value)
@@ -701,6 +721,7 @@ export async function writeSelection(
     shape,
     previewOnly,
   );
+  if (change.intent === "manual") value.cardId = change.cardId ?? null;
   if (value.resolutionStatus !== "ready" || !value.resolvedBody)
     throw new BodyError(
       change.intent === "auto"
@@ -710,12 +731,12 @@ export async function writeSelection(
     );
   if ((await deps.check(value.resolvedBody.characterId)) !== "ok")
     throw new BodyError("BODY_UNAVAILABLE", 409);
+  await recordLastUsed(db, owner, value, catalog, now);
   await db.query(
     "UPDATE body_selections SET value=$3 WHERE job_id=$1 AND person_index=$2",
     [jobId, index, JSON.stringify(value)],
   );
   await remember(db, owner, resource, jobId, change, previous.hash, value);
-  await recordLastUsed(db, owner, value, now);
   return value;
 }
 export async function bodyOptions(
